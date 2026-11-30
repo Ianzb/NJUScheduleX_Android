@@ -1,0 +1,191 @@
+package cn.ianzb.njuschedulex
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.res.Configuration
+import android.os.SystemClock
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class BackupAndNotificationTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun restoreRemapsRulesAndChangesWithoutOverwritingOrDuplicatingTimetables() = runBlocking {
+        val source = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        val target = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        try {
+            val before = ScheduleRepository(source)
+            val after = ScheduleRepository(target)
+            val table = Timetable(source = "", term = "2026秋", firstMonday = "2026-09-07", periods = "08:00-08:45")
+            val tableId = before.dao.insertTable(table)
+            val courseId = before.dao.insertCourse(Course(tableId = tableId, name = "备份课程"))
+            before.dao.insertMeetings(listOf(Meeting(courseId = courseId, day = 1, start = 1, end = 1, weeks = "1,2", place = "A")))
+            val meetingId = before.dao.courseMeetings(courseId).single().id
+            before.dao.savePersonal(Personal(courseId, notes = "备份笔记"))
+            before.dao.saveRule(CourseRule(tableId = tableId, courseId = courseId, kind = RuleKind.Alarm.name))
+            before.dao.saveChange(ScheduleChange(meetingId, 1, "2026-09-08", 1, 1, "B"))
+
+            val conflict = after.dao.insertTable(table)
+            after.dao.insertCourse(Course(tableId = conflict, name = "本地课程"))
+            val options = AppOptions(startup = 1, blur = false, appearance = Appearance.Dark)
+            val exported = before.exportBackup(options, tableId)
+            val file = BackupCodec.decode(BackupCodec.encode(exported))
+            assertEquals(exported, file)
+
+            val first = after.restoreBackup(file)
+            assertEquals(1, first.added)
+            assertEquals("本地课程", after.dao.snapshot(conflict).single().course.name)
+            val restored = requireNotNull(after.reminderSnapshot(requireNotNull(first.activeId)))
+            assertEquals("2026秋（备份）", restored.timetable.term)
+            assertEquals(restored.entries.single().course.id, restored.rules.single().courseId)
+            assertEquals(restored.entries.single().meetings.single().id, restored.changes.single().meetingId)
+            assertEquals("备份笔记", restored.entries.single().personal?.notes)
+            val again = after.restoreBackup(file)
+            assertEquals(1, again.matched)
+            assertEquals(first.activeId, again.activeId)
+            assertEquals(2, after.dao.allTables().size)
+        } finally {
+            source.close()
+            target.close()
+        }
+    }
+
+    @Test fun hyperIslandUsesIndependentSlotsAndPreservesLegacyTemplates() {
+        val strings = context.scheduleResources()
+        val now = Instant.parse("2026-11-30T08:00:00Z")
+        val english = context.createConfigurationContext(Configuration(strings.configuration).apply {
+            setLocale(Locale.ENGLISH)
+        }).resources
+        val defaults = LiveText()
+        assertEquals("{课名}", LivePhase.Before.title)
+        assertEquals("Starts at {开始}", defaults.islandTemplate(IslandField.Right, LivePhase.Before, english))
+        assertEquals("{教室} · Ends at {结束}", english.getString(LivePhase.InClass.detailRes))
+        assertEquals("{倒计时}", defaults.nativeChipTemplate(LivePhase.InClass))
+        assertEquals("{正计时}", defaults.nativeChipTemplate(LivePhase.After))
+        val template = LiveText(title = "Android title", publicText = "On lock screen",
+            island = mapOf(IslandField.Left to "Left", IslandField.Right to "{countdown}",
+                IslandField.ExpandedTitle to "Expanded", IslandField.SecondaryExtra to "Extra",
+                IslandField.StatusValue to "{elapsed}"), islandIcon = false,
+            highlightLeft = true, highlightRight = false, moreSecondary = listOf("{periods}", "More details"),
+            moreDetails = listOf(IslandDetail("Periods", "{periods}"), IslandDetail("Location", "{location}")),
+            expandedIcon = ExpandedIslandIcon.App, expandedGlow = true, expandedGlowArgb = 0xFF2A72DC.toInt())
+        val options = AutomationOptions(liveTexts = mapOf(LivePhase.InClass to template))
+        assertEquals(template, AutomationOptions.decode(options.encode()).liveTexts[LivePhase.InClass])
+        val legacy = LiveText.decode(org.json.JSONObject("""{"title":"Old title","chip":"Old chip","public":"Old lock"}"""))
+        assertEquals("Old chip", legacy.islandTemplate(IslandField.Left, LivePhase.Before, strings))
+        assertTrue(legacy.island.isEmpty())
+        val event = liveTestEvent(LivePhase.InClass, now, strings, options)
+        val open = android.app.PendingIntent.getActivity(context, 1,
+            android.content.Intent(context, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)
+        val notice = event.liveNotification(context, now, java.time.ZoneOffset.UTC, open, null,
+            LiveNotificationStyle.XiaomiIsland, canPromote = false, isTest = true)
+        val params = org.json.JSONObject(notice.extras.getString("miui.focus.param").orEmpty()).getJSONObject("param_v2")
+        assertEquals("Android title", notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(3, params.getInt("protocol"))
+        assertTrue(params.getBoolean("islandFirstFloat"))
+        assertEquals("On lock screen", params.getString("aodTitle"))
+        assertEquals("Expanded", params.getJSONObject("baseInfo").getString("title"))
+        assertEquals("Extra · 1–2 · More details\nPeriods 1–2\nLocation " + strings.getString(R.string.week_example_location),
+            params.getJSONObject("baseInfo").getString("subContent"))
+        assertEquals("miui.focus.pic_expanded", params.getJSONObject("picInfo").getString("pic"))
+        assertEquals("outer_glow", params.getString("outEffectSrc"))
+        assertEquals("#2A72DC", params.getString("outEffectColor"))
+        assertEquals(1, params.getJSONObject("hintInfo").getJSONObject("timerInfo").getInt("timerType"))
+        val big = params.getJSONObject("param_island").getJSONObject("bigIslandArea")
+        val left = big.getJSONObject("imageTextInfoLeft")
+        assertFalse(left.has("picInfo"))
+        assertEquals("Left", left.getJSONObject("textInfo").getString("title"))
+        val right = big.getJSONObject("sameWidthDigitInfo")
+        assertFalse(right.getBoolean("showHighlightColor"))
+        assertEquals(-1, right.getJSONObject("timerInfo").getInt("timerType"))
+
+        val removedFields = listOf(IslandField.Secondary, IslandField.SecondaryExtra, IslandField.StatusLabel,
+            IslandField.StatusValue, IslandField.LocationLabel, IslandField.LocationValue)
+        val removed = template.copy(island = template.island + removedFields.associateWith { "" })
+        val removedOptions = options.copy(liveTexts = mapOf(LivePhase.InClass to removed))
+        val restored = AutomationOptions.decode(removedOptions.encode())
+        assertEquals(removed, restored.liveTexts[LivePhase.InClass])
+        val withoutDetails = liveTestEvent(LivePhase.InClass, now, strings, restored).liveNotification(
+            context, now, java.time.ZoneOffset.UTC, open, null, LiveNotificationStyle.XiaomiIsland,
+            canPromote = false, isTest = true,
+        )
+        val withoutParams = org.json.JSONObject(withoutDetails.extras.getString("miui.focus.param").orEmpty())
+            .getJSONObject("param_v2")
+        assertFalse(withoutParams.has("hintInfo"))
+        assertFalse(withoutParams.getJSONObject("baseInfo").has("content"))
+    }
+
+    @Test fun publishesTestLiveNotificationForEveryPhase() {
+        val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val reminders = RuleNotifications(context, ScheduleRepository(db))
+        val now = Instant.now()
+        val course = CourseEntry(Course(tableId = 1, name = "通知测试课程"), emptyList(), null)
+        val meeting = Meeting(day = 1, start = 1, end = 2, weeks = "", place = "测试教室")
+        val options = AutomationOptions(liveTexts = LivePhase.entries.associateWith {
+            LiveText(title = "{课名} · {阶段}", detail = "{教室} · {节次} {未知变量}")
+        })
+        val rule = CourseRule(tableId = 1, courseId = null, kind = RuleKind.Live.name, automation = options.encode())
+        val event = RuleEvent(rule, CourseSlot(course, meeting), now, now.plusSeconds(3000), now)
+        try {
+            for (phase in LivePhase.entries) {
+                val title = "通知测试课程 · " + context.scheduleResources().getString(phase.labelRes)
+                assertEquals(LiveNotificationStyle.Native,
+                    reminders.testLive(phase, LiveNotificationStyle.Native, event))
+                var posted = manager.activeNotifications.firstOrNull { it.tag == CLASS_LIVE && it.id == -1 }?.notification
+                val deadline = SystemClock.elapsedRealtime() + 2500L
+                while (posted?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() != title &&
+                    SystemClock.elapsedRealtime() < deadline) {
+                    SystemClock.sleep(50)
+                    posted = manager.activeNotifications.firstOrNull { it.tag == CLASS_LIVE && it.id == -1 }?.notification
+                }
+                assertEquals(title, posted?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+                assertFalse(posted?.extras?.containsKey("miui.focus.param") == true)
+                assertEquals("测试教室 · 1–2 {未知变量}", posted?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+            }
+        } finally {
+            manager.cancel(CLASS_LIVE, -1)
+            db.close()
+        }
+    }
+
+    @Test fun publishesStandardNotificationForAnEligibleRule() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        try {
+            val repository = ScheduleRepository(db)
+            val classTime = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES).plusMinutes(3)
+            val classDate = classTime.toLocalDate()
+            val start = classTime.toLocalTime().toString()
+            val end = classTime.toLocalTime().plusMinutes(1).toString()
+            val tableId = repository.dao.insertTable(Timetable(
+                source = "", term = "通知测试", firstMonday = currentMonday(classDate).toString(),
+                periods = "$start-$end",
+            ))
+            val name = "通知验证课程"
+            val courseId = repository.dao.insertCourse(Course(tableId = tableId, name = name))
+            repository.dao.insertMeetings(listOf(Meeting(courseId = courseId, day = classDate.dayOfWeek.value,
+                start = 1, end = 1, weeks = "1", place = "测试地点")))
+            repository.dao.saveRule(CourseRule(tableId = tableId, courseId = courseId, kind = RuleKind.Reminder.name,
+                leadMinutes = 3, message = "带教材"))
+            RuleNotifications(context, repository).deliver(DeliveryLane.Notice, classTime.minusMinutes(3).toInstant())
+            val notification = manager.activeNotifications.first {
+                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.contains(name) == true
+            }
+            assertTrue(notification.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.contains("带教材") == true)
+            manager.cancel(notification.id)
+        } finally {
+            db.close()
+        }
+    }
+}

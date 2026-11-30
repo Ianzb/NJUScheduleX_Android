@@ -1,0 +1,6 @@
+<resources>
+    <style name="ScheduleTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#FFF8F8FA</item>
+    </style>
+</resources>

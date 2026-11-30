@@ -1,0 +1,62 @@
+NJUScheduleX Android — 第三方许可与致谢
+
+项目许可证
+本项目通过 GNU Affero General Public License v3.0 only（AGPL-3.0-only）授权。项目许可证全文见 AGPL-3.0.txt。
+
+运行时组件
+下列组件随应用使用。Apache-2.0 组件适用 Apache-2.0.txt。MaterialKolor 的完整 MIT 声明见 MaterialKolor.txt。
+
+Miuix 0.9.5-rc02（core、ui、blur、glass、glass-icons、material、nav、preference、squircle）
+Copyright 2026, compose-miuix-ui contributors
+Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc02
+
+AndroidX（Activity Compose 1.13.0，Lifecycle Runtime Compose 2.11.0，Room 2.8.5，Compose 1.13.0-rc01，以及解析到的 Compose、Core、SQLite 等 AndroidX 组件）
+Copyright The Android Open Source Project
+Apache-2.0 — https://github.com/androidx/androidx
+
+Compose Multiplatform 与 JetBrains AndroidX
+Copyright JetBrains s.r.o. and contributors；AndroidX 上游归其原有著作权人。
+Apache-2.0 — https://github.com/JetBrains/compose-multiplatform
+
+Kotlin 标准库 2.4.21、JetBrains Annotations 23.0.0
+Copyright JetBrains s.r.o. and contributors
+Apache-2.0 — https://github.com/JetBrains/kotlin
+Apache-2.0 — https://github.com/JetBrains/java-annotations
+
+Kotlin Coroutines 1.9.0 与 Kotlin Serialization 1.7.3
+Copyright JetBrains s.r.o. and contributors
+Apache-2.0 — https://github.com/Kotlin/kotlinx.coroutines
+Apache-2.0 — https://github.com/Kotlin/kotlinx.serialization
+
+MaterialKolor 6.0.0
+MIT — https://github.com/jordond/MaterialKolor
+其中的上游 Material Color Utilities 代码由原作者以 Apache-2.0 授权。
+Copyright 2021 Google LLC
+https://github.com/material-foundation/material-color-utilities
+
+Poko Annotations 0.23.2
+Apache-2.0 — https://github.com/drewhamilton/Poko
+
+Guava ListenableFuture 1.0
+Copyright Google LLC and contributors
+Apache-2.0 — https://github.com/google/guava
+
+Shizuku API 与 Provider 13.1.5
+Copyright (c) 2021 RikkaW
+MIT — https://github.com/RikkaApps/Shizuku-API
+许可证全文见 Shizuku.txt。
+
+JSpecify 1.0.0
+Copyright The JSpecify Authors
+Apache-2.0 — https://github.com/jspecify/jspecify
+
+参考项目
+MiuixGuiTemplate（AGPL-3.0）— 界面结构、设置分组、文件选择与备份流程参考。关于页的背景着色器、分组卡片、滑页手势与玻璃底栏实现取自模板，各文件保留相应许可证声明。
+https://github.com/Ianzb/MiuixGuiTemplate
+
+南哪课表 Flutter（Apache-2.0）— 四种南京大学课表的网页入口、数据形态和导入流程参考。
+https://github.com/WheretoSleepinNJU/NJU-Class-Shedule-Flutter/tree/03ae14ef2799089248b930d8797e72869f8f9639
+
+Miuix 官方 GlassPage、AppContent 和组件 Demo（Apache-2.0）— 玻璃组件用法及页面布局参考。
+https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc02
+

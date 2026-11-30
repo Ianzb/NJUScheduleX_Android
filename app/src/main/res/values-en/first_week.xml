@@ -1,0 +1,13 @@
+<resources>
+    <string name="first_monday">Monday of week 1</string>
+    <string name="choose_first_monday">Choose the Monday of week 1</string>
+    <string name="set_current_week">Set current week</string>
+    <string name="teaching_week_number">Week %1$d</string>
+    <string name="first_monday_result">Week 1 starts on %1$s</string>
+    <string name="only_mondays">Choose a Monday in the calendar</string>
+    <string name="calendar_month">%1$s %2$d</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="cancel_first_week">Cancel</string>
+    <string name="confirm_first_week">Done</string>
+</resources>

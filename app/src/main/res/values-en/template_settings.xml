@@ -1,0 +1,37 @@
+<resources>
+    <string name="settings_interface">Interface</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_update">Update</string>
+    <string name="current_changelog">View Current Changelog</string>
+    <string name="settings_data">Data Management</string>
+    <string name="theme_mode">Theme Mode</string>
+    <string name="theme_system">Follow System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_monet_system">Monet Follow System</string>
+    <string name="theme_monet_light">Monet Light</string>
+    <string name="theme_monet_dark">Monet Dark</string>
+    <string name="bottom_bar_style">Bottom Bar Style</string>
+    <string name="bottom_bar_style_hyperos">Floating</string>
+    <string name="bottom_bar_style_ios">Glass</string>
+    <string name="bottom_bar_style_summary">Used on narrow screens and on wide screens without a rail</string>
+    <string name="rail_style">Rail Style</string>
+    <string name="rail_style_none">Off</string>
+    <string name="rail_style_top">Top Pill</string>
+    <string name="rail_style_left">Left Panel</string>
+    <string name="rail_style_summary">Wide screens only; when enabled the rail replaces the bottom bar and starts in the selected form</string>
+    <string name="blur_enabled">Background Blur</string>
+    <string name="blur_enabled_summary">Enable background blur effect for navigation bar and bottom bar</string>
+    <string name="language_default">Default</string>
+    <string name="language_zh_cn">简体中文</string>
+    <string name="language_en">English</string>
+    <string name="check_update_on_launch">Check for Updates on Launch</string>
+    <string name="check_update_on_launch_summary">Automatically check for new versions at startup</string>
+    <string name="check_update">Check for Updates</string>
+    <string name="check_update_summary">Current version %s</string>
+    <string name="check_update_checking">Checking…</string>
+    <string name="export_settings">Export Settings</string>
+    <string name="export_settings_summary">Save current settings as JSON file</string>
+    <string name="import_settings">Import Settings</string>
+    <string name="import_settings_summary">Import settings from JSON file</string>
+</resources>

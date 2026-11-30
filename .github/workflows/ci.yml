@@ -1,0 +1,63 @@
+name: CI Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "gradlew*"
+      - "changelog.md"
+      - ".github/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "gradlew*"
+      - "changelog.md"
+      - ".github/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          java-version: "25"
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install Android SDK
+        run: sdkmanager --channel=3 "platforms;android-37.2" "build-tools;37.0.0"
+      - name: Read version and validate changelog
+        id: metadata
+        run: python3 .github/scripts/release_metadata.py >> "$GITHUB_OUTPUT"
+      - name: Build and check
+        run: |
+          bash gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+          node --test app/src/test/js/school-extract.test.cjs
+      - name: Name debug APK
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: cp app/build/outputs/apk/debug/app-debug.apk "NJUScheduleX_${VERSION}+ci${GITHUB_RUN_NUMBER}.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NJUScheduleX_${{ steps.metadata.outputs.version }}+ci${{ github.run_number }}
+          path: NJUScheduleX_*.apk
+          if-no-files-found: error
+          retention-days: 7

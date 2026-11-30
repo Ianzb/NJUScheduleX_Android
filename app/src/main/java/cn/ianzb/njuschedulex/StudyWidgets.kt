@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package cn.ianzb.njuschedulex
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.*
+import android.view.View
+import android.util.TypedValue
+import java.time.format.DateTimeFormatter
+import android.widget.RemoteViews
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+abstract class StudyWidgetProvider : AppWidgetProvider() {
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        val app = context.applicationContext as ScheduleApplication
+        val pending = goAsync()
+        app.background.launch {
+            try { StudyWidgets.refresh(app) } finally { pending.finish() }
+        }
+    }
+}
+
+class TodayWidgetProvider : StudyWidgetProvider()
+class TasksWidgetProvider : StudyWidgetProvider()
+class ExamWidgetProvider : StudyWidgetProvider()
+
+internal object StudyWidgets {
+    private data class Type(val titleRes: Int, val action: String, val provider: Class<out StudyWidgetProvider>)
+    private val today = Type(R.string.widget_today, "today", TodayWidgetProvider::class.java)
+    private val tasks = Type(R.string.widget_tasks, "tasks", TasksWidgetProvider::class.java)
+    private val exam = Type(R.string.widget_exam, "exams", ExamWidgetProvider::class.java)
+    private data class RowViews(val row: Int, val title: Int, val badge: Int, val detail: Int)
+    private val rows = listOf(
+        RowViews(R.id.widget_row_one, R.id.widget_one, R.id.widget_badge_one, R.id.widget_detail_one),
+        RowViews(R.id.widget_row_two, R.id.widget_two, R.id.widget_badge_two, R.id.widget_detail_two),
+        RowViews(R.id.widget_row_three, R.id.widget_three, R.id.widget_badge_three, R.id.widget_detail_three),
+    )
+    private val clock = DateTimeFormatter.ofPattern("HH:mm")
+    private val dueFormat = DateTimeFormatter.ofPattern("MM/dd HH:mm")
+    private val mutex = Mutex()
+    private data class Line(
+        val title: String, val action: String, val id: Long = 0, val badge: String = "", val detail: String = "",
+    )
+
+    suspend fun refresh(app: ScheduleApplication) = mutex.withLock {
+        val strings = app.scheduleResources()
+        val manager = AppWidgetManager.getInstance(app)
+        val widgets = listOf(today, tasks, exam).associateWith { manager.getAppWidgetIds(ComponentName(app, it.provider)) }
+        val alarm = app.getSystemService(AlarmManager::class.java)
+        val refresh = PendingIntent.getBroadcast(app, 9184,
+            Intent(app, TodayWidgetProvider::class.java).setAction("cn.ianzb.njuschedulex.WIDGET_REFRESH"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        if (widgets.values.all { it.isEmpty() }) {
+            alarm.cancel(refresh)
+            return@withLock
+        }
+        val now = LocalDateTime.now()
+        val preferences = app.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+        val selected = preferences.getLong("table", 0)
+        val font = preferences.getInt("widgetFontSize", DefaultWidgetFontSize).coerceIn(widgetFontSizes).toFloat()
+        val state = app.repository.reminderSnapshot(selected)
+        val learning = state?.let { app.repository.learning(it.timetable.id) } ?: StudySnapshot()
+        val lessons = state?.let { todayCourses(it.timetable, it.entries, it.changes, now) }.orEmpty()
+        val nextExam = learning.exams.upcoming(now).firstOrNull()
+        val items = learning.tasks.byDeadline().filterNot { it.completed }
+        for ((type, ids) in widgets) {
+            val entries = when (type) {
+                today -> lessons.take(3).map { lesson ->
+                    val ongoing = lesson.isInProgressAt(now.toLocalTime())
+                    Line(lesson.slot.entry.course.name, "today",
+                        badge = if (ongoing) strings.getString(R.string.in_class) else lesson.start?.format(clock).orEmpty().ifBlank { strings.getString(R.string.period_number, lesson.slot.meeting.start) },
+                        detail = listOfNotNull(lesson.end?.let { strings.getString(R.string.widget_class_ends_at, it.format(clock)) },
+                            lesson.slot.meeting.place.takeIf(String::isNotBlank)).joinToString(" · "))
+                }
+                tasks -> items.take(3).map {
+                    val due = it.due?.dateTimeOrNull()
+                    val badge = when {
+                        due == null -> strings.getString(R.string.task)
+                        due < now -> strings.getString(R.string.overdue)
+                        due.toLocalDate() == now.toLocalDate() -> strings.getString(R.string.today)
+                        else -> due.format(DateTimeFormatter.ofPattern("MM/dd"))
+                    }
+                    Line(it.title, "task", it.id, badge, due?.format(dueFormat) ?: strings.getString(R.string.no_due_date))
+                }
+                else -> listOfNotNull(nextExam?.let {
+                    val days = ChronoUnit.DAYS.between(now.toLocalDate(), it.date.dateOrNull())
+                    val countdown = if (days == 0L) strings.getString(R.string.today) else strings.getQuantityString(R.plurals.day_count, days.toInt(), days)
+                    Line(it.localizedTitle(strings), "exam", it.id, countdown, it.caption())
+                })
+            }
+            val empty = when (type) {
+                today -> strings.getString(R.string.no_remaining_classes)
+                tasks -> strings.getString(R.string.no_incomplete_tasks)
+                else -> strings.getString(R.string.no_upcoming_exams)
+            }
+            for (id in ids) {
+                val views = RemoteViews(app.packageName, R.layout.study_widget)
+                val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                val compact = height in 1..110
+                val rowCount = when {
+                    compact -> 1
+                    height <= 0 -> 3
+                    else -> ((height - 27f - font) / (font * 2.45f + 11f)).toInt().coerceIn(1, 3)
+                }
+                val shown = entries.ifEmpty { listOf(Line(empty, type.action)) }.take(rowCount)
+                views.setTextViewText(R.id.widget_title, strings.getString(type.titleRes))
+                views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, font + 2)
+                val header = when (type) {
+                    today -> now.format(DateTimeFormatter.ofPattern("MM/dd"))
+                    tasks -> strings.getString(R.string.task_count, items.size)
+                    else -> ""
+                }
+                views.setTextViewText(R.id.widget_header_details, header)
+                views.setTextViewTextSize(R.id.widget_header_details, TypedValue.COMPLEX_UNIT_SP, font - 2)
+                views.setOnClickPendingIntent(R.id.widget_title, open(app, id, 0, Line("", type.action)))
+                for ((index, row) in rows.withIndex()) {
+                    val line = shown.getOrNull(index)
+                    views.setViewVisibility(row.row, if (line == null) View.GONE else View.VISIBLE)
+                    if (line != null) {
+                        views.setTextViewText(row.title, line.title)
+                        views.setTextViewText(row.badge, line.badge)
+                        views.setTextViewText(row.detail, line.detail)
+                        views.setViewVisibility(row.badge, if (line.badge.isBlank()) View.GONE else View.VISIBLE)
+                        views.setViewVisibility(row.detail, if (line.detail.isBlank() || compact) View.GONE else View.VISIBLE)
+                        views.setTextViewTextSize(row.title, TypedValue.COMPLEX_UNIT_SP, font)
+                        views.setTextViewTextSize(row.badge, TypedValue.COMPLEX_UNIT_SP, font - 2)
+                        views.setTextViewTextSize(row.detail, TypedValue.COMPLEX_UNIT_SP, font - 2)
+                        val destination = open(app, id, index + 1, line)
+                        views.setOnClickPendingIntent(row.row, destination)
+                        views.setOnClickPendingIntent(row.title, destination)
+                    }
+                }
+                manager.updateAppWidget(id, views)
+            }
+        }
+        val midnight = now.toLocalDate().plusDays(1).atStartOfDay()
+        val boundaries = listOf(midnight) + lessons.flatMap { listOfNotNull(it.start, it.end).map(now.toLocalDate()::atTime) } +
+            items.mapNotNull { it.due?.dateTimeOrNull()?.plusSeconds(1) } +
+            listOfNotNull(nextExam?.start(ZoneId.systemDefault())?.atZone(ZoneId.systemDefault())
+                ?.toLocalDateTime()?.plusSeconds(1))
+        val next = boundaries.filter { it > now }.min().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        alarm.set(AlarmManager.RTC, next, refresh)
+    }
+
+    private fun open(app: Context, widget: Int, row: Int, line: Line): PendingIntent =
+        PendingIntent.getActivity(app, widget * 8 + row, Intent(app, MainActivity::class.java)
+            .setAction("study." + line.action).putExtra("studyId", line.id)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+}

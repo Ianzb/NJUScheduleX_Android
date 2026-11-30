@@ -1,0 +1,9 @@
+<resources>
+    <string name="course_color">Course color</string>
+    <string name="course_color_automatic">Automatic color</string>
+    <string name="course_color_reset">Restore automatic color</string>
+    <string name="course_color_hue">Hue</string>
+    <string name="course_color_saturation">Saturation</string>
+    <string name="course_color_brightness">Brightness</string>
+    <string name="table_active">Current timetable</string>
+</resources>

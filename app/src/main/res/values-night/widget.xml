@@ -1,0 +1,8 @@
+<resources>
+    <color name="widget_surface">#FF242531</color>
+    <color name="widget_title">#FFF1F1FA</color>
+    <color name="widget_text">#FFC9C9D6</color>
+    <color name="widget_row">#FF303341</color>
+    <color name="widget_chip">#FF243561</color>
+    <color name="widget_accent">#FFBDCBFF</color>
+</resources>

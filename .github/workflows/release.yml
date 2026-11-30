@@ -1,0 +1,79 @@
+name: Release Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create a draft release
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify tag and extract release notes
+        id: metadata
+        run: |
+          test "$GITHUB_REF_TYPE" = tag || { echo "Select a version tag before running Release Build"; exit 1; }
+          python3 .github/scripts/release_metadata.py --tag "$GITHUB_REF_NAME" --notes "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v5
+        with:
+          java-version: "25"
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install Android SDK
+        run: sdkmanager --channel=3 "platforms;android-37.2" "build-tools;37.0.0"
+      - name: Build and verify signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}"
+          : "${KEYSTORE_PASSWORD:?Missing KEYSTORE_PASSWORD}"
+          : "${KEY_ALIAS:?Missing KEY_ALIAS}"
+          : "${KEY_PASSWORD:?Missing KEY_PASSWORD}"
+          umask 077
+          trap 'rm -f release.keystore' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > release.keystore
+          bash gradlew --no-daemon :app:assembleRelease :app:testDebugUnitTest :app:lintRelease "-PreleaseRepository=$GITHUB_REPOSITORY"
+          node --test app/src/test/js/school-extract.test.cjs
+          apk="NJUScheduleX_${VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NJUScheduleX_${{ steps.metadata.outputs.version }}
+          path: |
+            NJUScheduleX_*.apk
+            NJUScheduleX_*.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          args=()
+          if [ "$DRAFT" = true ]; then args+=(--draft); fi
+          apk="NJUScheduleX_${VERSION}.apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --verify-tag \
+            --title "NJUScheduleX $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" "${args[@]}"

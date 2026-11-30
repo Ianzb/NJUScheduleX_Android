@@ -1,0 +1,12 @@
+<resources>
+    <string name="choose_calendar_date">选择日期</string>
+    <string name="exam_type">考试类型</string>
+    <string name="choose_exam_type">请选择考试类型</string>
+    <string name="exam_midterm">期中考试</string>
+    <string name="exam_final">期末考试</string>
+    <string name="exam_date">考试日期</string>
+    <string name="exam_start">开始 HH:mm</string>
+    <string name="exam_end">结束 HH:mm</string>
+    <string name="return_to_week">回到本周</string>
+    <string name="today_view_schedule">查看周课表</string>
+</resources>

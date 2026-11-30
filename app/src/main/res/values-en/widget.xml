@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_today">Today\'s classes</string>
+    <string name="widget_tasks">Study tasks</string>
+    <string name="widget_exam">Exam countdown</string>
+</resources>

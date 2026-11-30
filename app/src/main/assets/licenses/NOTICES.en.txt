@@ -1,0 +1,61 @@
+NJUScheduleX Android — Third-party notices and acknowledgments
+
+Project license
+This project is licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only). See AGPL-3.0.txt for the full license.
+
+Runtime components
+The application uses the following components. See Apache-2.0.txt for Apache-2.0 components and MaterialKolor.txt for the full MaterialKolor MIT notice.
+
+Miuix 0.9.5-rc02 (core, ui, blur, glass, glass-icons, material, nav, preference, squircle)
+Copyright 2026, compose-miuix-ui contributors
+Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc02
+
+AndroidX (Activity Compose 1.13.0, Lifecycle Runtime Compose 2.11.0, Room 2.8.5, Compose 1.13.0-rc01, and resolved AndroidX dependencies including Compose, Core, and SQLite)
+Copyright The Android Open Source Project
+Apache-2.0 — https://github.com/androidx/androidx
+
+Compose Multiplatform and JetBrains AndroidX
+Copyright JetBrains s.r.o. and contributors. Upstream AndroidX copyrights remain with their respective owners.
+Apache-2.0 — https://github.com/JetBrains/compose-multiplatform
+
+Kotlin standard library 2.4.21 and JetBrains Annotations 23.0.0
+Copyright JetBrains s.r.o. and contributors
+Apache-2.0 — https://github.com/JetBrains/kotlin
+Apache-2.0 — https://github.com/JetBrains/java-annotations
+
+Kotlin Coroutines 1.9.0 and Kotlin Serialization 1.7.3
+Copyright JetBrains s.r.o. and contributors
+Apache-2.0 — https://github.com/Kotlin/kotlinx.coroutines
+Apache-2.0 — https://github.com/Kotlin/kotlinx.serialization
+
+MaterialKolor 6.0.0
+MIT — https://github.com/jordond/MaterialKolor
+The upstream Material Color Utilities code is available under Apache-2.0.
+Copyright 2021 Google LLC
+https://github.com/material-foundation/material-color-utilities
+
+Poko Annotations 0.23.2
+Apache-2.0 — https://github.com/drewhamilton/Poko
+
+Guava ListenableFuture 1.0
+Copyright Google LLC and contributors
+Apache-2.0 — https://github.com/google/guava
+
+Shizuku API and Provider 13.1.5
+Copyright (c) 2021 RikkaW
+MIT — https://github.com/RikkaApps/Shizuku-API
+See Shizuku.txt for the full license.
+
+JSpecify 1.0.0
+Copyright The JSpecify Authors
+Apache-2.0 — https://github.com/jspecify/jspecify
+
+Reference projects
+MiuixGuiTemplate (AGPL-3.0) informed the layout, settings groups, file picker, and backup flow. The About background shader, grouped cards, pager gestures, and glass navigation bar draw from the template. The relevant files retain their license notices.
+https://github.com/Ianzb/MiuixGuiTemplate
+
+Nanna Timetable Flutter (Apache-2.0) informed the four NJU timetable entry points, data formats, and import flows.
+https://github.com/WheretoSleepinNJU/NJU-Class-Shedule-Flutter/tree/03ae14ef2799089248b930d8797e72869f8f9639
+
+The official Miuix GlassPage, AppContent, and component demos (Apache-2.0) informed the use of glass components and page layouts.
+https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc02

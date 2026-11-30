@@ -1,0 +1,12 @@
+<resources>
+    <string name="choose_calendar_date">Choose a date</string>
+    <string name="exam_type">Exam type</string>
+    <string name="choose_exam_type">Select an exam type</string>
+    <string name="exam_midterm">Midterm exam</string>
+    <string name="exam_final">Final exam</string>
+    <string name="exam_date">Exam date</string>
+    <string name="exam_start">Start HH:mm</string>
+    <string name="exam_end">End HH:mm</string>
+    <string name="return_to_week">This week</string>
+    <string name="today_view_schedule">View timetable</string>
+</resources>

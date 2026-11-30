@@ -1,0 +1,9 @@
+<resources>
+    <string name="course_color">课程颜色</string>
+    <string name="course_color_automatic">自动配色</string>
+    <string name="course_color_reset">恢复自动配色</string>
+    <string name="course_color_hue">色相</string>
+    <string name="course_color_saturation">饱和度</string>
+    <string name="course_color_brightness">亮度</string>
+    <string name="table_active">当前课表</string>
+</resources>

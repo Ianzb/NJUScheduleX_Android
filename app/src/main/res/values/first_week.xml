@@ -1,0 +1,13 @@
+<resources>
+    <string name="first_monday">第一周周一</string>
+    <string name="choose_first_monday">选择第一周周一</string>
+    <string name="set_current_week">设置当前周次</string>
+    <string name="teaching_week_number">第 %1$d 周</string>
+    <string name="first_monday_result">第一周周一为 %1$s</string>
+    <string name="only_mondays">请选择日历中的周一</string>
+    <string name="calendar_month">%2$d 年 %1$s</string>
+    <string name="previous_month">上个月</string>
+    <string name="next_month">下个月</string>
+    <string name="cancel_first_week">取消</string>
+    <string name="confirm_first_week">确定</string>
+</resources>

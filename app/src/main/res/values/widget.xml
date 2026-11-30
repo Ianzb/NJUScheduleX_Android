@@ -1,0 +1,11 @@
+<resources>
+    <color name="widget_surface">#FFF7F7FC</color>
+    <color name="widget_title">#FF1C1D27</color>
+    <color name="widget_text">#FF454654</color>
+    <string name="widget_today">今日课程</string>
+    <string name="widget_tasks">学习待办</string>
+    <string name="widget_exam">考试倒计时</string>
+    <color name="widget_row">#FFFFFFFF</color>
+    <color name="widget_chip">#FFE8EDFF</color>
+    <color name="widget_accent">#FF284AA8</color>
+</resources>

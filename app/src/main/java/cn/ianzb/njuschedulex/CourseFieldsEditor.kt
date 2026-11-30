@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package cn.ianzb.njuschedulex
+
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.glass.*
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+
+@Composable
+internal fun CourseFieldPresetsPage(table: Timetable, save: suspend (List<CourseField>) -> Unit) = PageList {
+    val strings = LocalResources.current
+    val fields = remember(table.courseFields) { decodeCourseFields(table.courseFields) }
+    var selected by remember { mutableStateOf<CourseField?>(null) }
+    var editing by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun commit(next: List<CourseField>) {
+        if (busy) return
+        busy = true
+        error = ""
+        scope.launch {
+            try { save(next); editing = false; error = "" }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { error = strings.getString(R.string.save_failed) }
+            finally { busy = false }
+        }
+    }
+    PageAction(strings.getString(R.string.add_preset_field), MiuixIcons.Glass.Add, enabled = !busy && fields.size < 50) {
+        selected = null
+        editing = true
+    }
+    Group(strings.getString(R.string.preset_course_fields)) {
+        Description(strings.getString(R.string.preset_fields_explanation))
+        if (fields.isEmpty()) Description(strings.getString(R.string.no_preset_course_fields))
+        fields.forEach { field ->
+            ArrowPreference(title = field.displayName(strings), summary = if (field.list) strings.getString(R.string.multiple_values) else strings.getString(R.string.single_value),
+                enabled = !busy, onClick = { selected = field; editing = true })
+        }
+    }
+    RetainedDialog(Unit.takeIf { editing }) { _, show, finish ->
+        val old = selected
+        CourseFieldDialog(old?.let { CourseFieldValue(it) }, fields.filterNot { it.id == old?.id }.flatMap { listOf(it.name, it.displayName(strings)) },
+            schemaOnly = true, busy = busy, close = { editing = false; error = "" }, show = show, finish = finish, error = error,
+            remove = old?.let { { commit(fields.filterNot { it.id == old.id }) } },
+        ) { revised ->
+            commit(if (old == null) fields + revised.field else fields.map { if (it.id == old.id) revised.field else it })
+        }
+    }
+}
+
+@Composable
+internal fun CourseFieldDialog(
+    original: CourseFieldValue?, reservedNames: List<String>, schemaOnly: Boolean = false,
+    lockedField: Boolean = false, busy: Boolean = false, close: () -> Unit, remove: (() -> Unit)? = null,
+    show: Boolean, finish: () -> Unit,
+    error: String = "",
+    save: (CourseFieldValue) -> Unit,
+) {
+    val strings = LocalResources.current
+    val initialName = original?.field?.displayName(strings).orEmpty()
+    var name by remember { mutableStateOf(initialName) }
+    var list by remember { mutableStateOf(original?.field?.list ?: false) }
+    var values by remember { mutableStateOf(original?.values?.ifEmpty { listOf("") } ?: listOf("")) }
+    val finalExam = original?.field?.id == FinalExamField
+    val valid = name.isNotBlank() && reservedNames.none { it.equals(name.trim(), ignoreCase = true) }
+    GlassDialog(show = show, onDismissFinished = finish, title = original?.field?.displayName(strings) ?: strings.getString(R.string.add_course_field), backdrop = LocalScheduleBackdrop.current,
+        largeScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480,
+        onDismissRequest = { if (!busy) close() }) {
+        DialogScrollColumn(Modifier.heightIn(max = 218.dp), spacing = 6.dp) {
+            if (!lockedField) Input(strings.getString(R.string.field_name), name) { name = it.take(60) }
+            if (original == null) SwitchPreference(title = strings.getString(R.string.multiple_values), summary = strings.getString(R.string.multiple_values_summary),
+                checked = list, onCheckedChange = {
+                    list = it
+                    if (!it) values = listOf(values.firstOrNull().orEmpty())
+                })
+            if (!schemaOnly) {
+                if (finalExam) {
+                    val time = values.firstOrNull().orEmpty()
+                    val date = time.take(10).dateOrNull()
+                    DatePreference(strings.getString(R.string.exam_date), date) {
+                        values = listOf(time.drop(11).timeOrNull()?.let(it::atTime)?.toString() ?: it.toString())
+                    }
+                    if (date != null) TimePreference(strings.getString(R.string.exam_time), time.drop(11).timeOrNull()) {
+                        values = listOf(date.atTime(it).toString())
+                    }
+                    if (time.isNotBlank()) {
+                        if (date == null) Description(time)
+                        ActionPreference(strings.getString(R.string.clear_time), MiuixIcons.Glass.Remove) { values = listOf("") }
+                    }
+                } else if (list) {
+                    values.forEachIndexed { index, value ->
+                        InlineFieldAction(strings.getString(R.string.remove), MiuixIcons.Glass.Close,
+                            onClick = { values = values.filterIndexed { i, _ -> i != index } }) {
+                            Input(strings.getString(R.string.item_number, index + 1), value, Modifier.weight(1f)) {
+                                values = values.mapIndexed { i, old -> if (i == index) it.take(500) else old }
+                            }
+                        }
+                    }
+                } else Input(strings.getString(R.string.value), values.firstOrNull().orEmpty()) { values = listOf(it.take(500)) }
+            }
+            if (!valid && name.isNotBlank()) FieldError(strings.getString(R.string.duplicate_field_name))
+        }
+        if (!schemaOnly && !finalExam && list) {
+            ActionPreference(strings.getString(R.string.add_item), MiuixIcons.Glass.Add, enabled = !busy && values.size < 50) {
+                values = values + ""
+            }
+        }
+        if (error.isNotBlank()) FieldError(error)
+        DialogActions {
+            DialogAction(strings.getString(R.string.cancel), close, Modifier.weight(1f), enabled = show && !busy)
+            if (remove != null) DialogAction(strings.getString(R.string.remove), remove, Modifier.weight(1f), enabled = show && !busy)
+            DialogAction(if (schemaOnly) strings.getString(R.string.save) else strings.getString(R.string.ok), onClick = {
+                val chosenName = if (original != null && name.trim() == initialName) original.field.name else name.trim()
+                val field = original?.field?.copy(name = chosenName) ?: CourseField(name = chosenName, list = list)
+                val revised = if (schemaOnly) emptyList() else values.map(String::trim).filter(String::isNotBlank)
+                save(if (original?.values == revised && original.field == field) original else CourseFieldValue(field, revised))
+            }, modifier = Modifier.weight(1f), enabled = show && valid && !busy, role = GlassDialogButtonRole.Primary)
+        }
+    }
+}

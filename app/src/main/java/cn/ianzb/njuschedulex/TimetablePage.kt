@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package cn.ianzb.njuschedulex
+
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import java.time.LocalDateTime
+import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
+import top.yukonga.miuix.kmp.icon.glass.ChevronForward
+import top.yukonga.miuix.kmp.icon.glass.ListView
+import top.yukonga.miuix.kmp.icon.glass.Delete
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun TimetablePage(
+    table: Timetable?, entries: List<CourseEntry>, changes: List<ScheduleChange>,
+    weekPager: PagerState, fontScale: Float, now: LocalDateTime, display: WeekDisplay,
+    onWeek: (Int) -> Unit, onWeekPicker: () -> Unit, onCourseList: () -> Unit,
+    onImport: () -> Unit, onAdd: () -> Unit, onDetail: (Long) -> Unit,
+) {
+    val strings = LocalResources.current
+    if (table == null) {
+        PageList {
+            Group(strings.getString(R.string.no_timetable)) {
+                ArrowPreference(title = strings.getString(R.string.import_nju_timetable), onClick = onImport)
+                ArrowPreference(title = strings.getString(R.string.add_course_manually), onClick = onAdd)
+            }
+        }
+        return
+    }
+    val week = weekPager.currentPage + 1
+    val targetWeek = weekPager.targetPage + 1
+    val dockPadding = LocalSchedulePagePadding.current.calculateBottomPadding()
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WeekToolbarIcon(MiuixIcons.Glass.ChevronBackward, strings.getString(R.string.previous_week), enabled = targetWeek > 1) { onWeek(targetWeek - 1) }
+            TextButton(strings.getString(R.string.week_number, week), onWeekPicker, Modifier.weight(1f), minHeight = 48.dp, minWidth = 0.dp,
+                insideMargin = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                textStyle = MiuixTheme.textStyles.body1.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+            WeekToolbarIcon(MiuixIcons.Glass.ChevronForward, strings.getString(R.string.next_week), enabled = targetWeek < table.totalWeeks) { onWeek(targetWeek + 1) }
+            WeekToolbarIcon(MiuixIcons.Glass.ListView, strings.getString(R.string.course_list), action = onCourseList)
+        }
+        val periods = remember(table.periods) { table.periodTimes() }
+        HorizontalPager(
+            state = weekPager,
+            modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
+            beyondViewportPageCount = 1,
+            userScrollEnabled = false,
+        ) { page ->
+            val pageWeek = page + 1
+            val monday = weekMonday(table, pageWeek)
+            val slots = remember(entries, table, changes, pageWeek) {
+                visibleSlots(table, entries, changes, pageWeek).filter { it.meeting.day != 0 }
+            }
+            val active = remember(slots, monday, periods, now) { activeWeekSlots(slots, monday, periods, now) }
+            Box(Modifier.fillMaxSize()) {
+                if (fontScale >= 1.5f) {
+                    val state = rememberLazyListState()
+                    ScrollEdgeViewport(Modifier.fillMaxSize(), scrollOffset = {
+                        if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat()
+                    }) { capture ->
+                        SlotList(slots, emptyList(), monday, active, onDetail,
+                            contentPadding = PaddingValues(bottom = dockPadding + 12.dp), modifier = capture, state = state)
+                    }
+                } else {
+                    WeekGrid(slots, periods, monday, now.toLocalDate(), active, display, dockPadding, onDetail)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekToolbarIcon(icon: ImageVector, label: String, enabled: Boolean = true, action: () -> Unit) {
+    IconButton(onClick = action, enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Icon(icon, label, Modifier.size(24.dp),
+            tint = MiuixTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
+    }
+}
+
+@Composable
+internal fun CourseListPage(
+    table: Timetable?, entries: List<CourseEntry>, changes: List<ScheduleChange>,
+    week: Int, now: LocalDateTime, open: (Long) -> Unit,
+) {
+    val strings = LocalResources.current
+    if (table == null) {
+        PageList { Description(strings.getString(R.string.no_timetable)) }
+        return
+    }
+    val monday = remember(table, week) { weekMonday(table, week) }
+    val slots = remember(table, entries, changes, week) { visibleSlots(table, entries, changes, week) }
+    val unscheduled = remember(entries) { entries.filter { it.meetings.isEmpty() } }
+    val periods = remember(table.periods) { table.periodTimes() }
+    val active = remember(slots, monday, periods, now) { activeWeekSlots(slots, monday, periods, now) }
+    val insets = LocalSchedulePagePadding.current
+    SlotList(slots, unscheduled, monday, active, open,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = insets.calculateTopPadding() + 8.dp,
+            bottom = insets.calculateBottomPadding() + 12.dp), week = week)
+}
+
+@Composable
+private fun SlotList(
+    slots: List<CourseSlot>, unscheduled: List<CourseEntry>, monday: LocalDate, active: Set<CourseSlot>, open: (Long) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(bottom = 12.dp), week: Int? = null,
+    modifier: Modifier = Modifier, state: LazyListState = rememberLazyListState(),
+) {
+    val strings = LocalResources.current
+    LazyColumn(modifier = modifier.fillMaxSize(), state = state, contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (week != null) item { SmallTitle(strings.getString(R.string.week_number, week)) }
+        if (slots.isEmpty() && unscheduled.isEmpty()) item { Description(strings.getString(R.string.no_classes_this_week)) }
+        for (day in 1..7) {
+            val daily = slots.filter { it.meeting.day == day }
+            if (daily.isNotEmpty()) item {
+                val date = monday.plusDays(day - 1L)
+                SlotListGroup("${strings.weekday(day)} · ${displayDate(date)}") {
+                    daily.forEach { slot -> SlotRow(slot, open, slot in active) }
+                }
+            }
+        }
+        val free = slots.filter { it.meeting.day == 0 }
+        if (free.isNotEmpty() || unscheduled.isNotEmpty()) item {
+            SlotListGroup(strings.getString(R.string.unscheduled)) {
+                free.forEach { SlotRow(it, open) }
+                unscheduled.forEach { entry ->
+                    ArrowPreference(title = entry.course.name, startAction = { CourseColorDot(entry.courseAccent()) }, onClick = { open(entry.course.id) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlotListGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    SmallTitle(title)
+    Card(Modifier.fillMaxWidth(), content = content)
+}
+
+@Composable
+private fun SlotRow(slot: CourseSlot, open: (Long) -> Unit, active: Boolean = false) {
+    val strings = LocalResources.current
+    ArrowPreference(
+        title = slot.entry.course.name,
+        startAction = { CourseColorDot(if (active) MiuixTheme.colorScheme.primary else slot.entry.courseAccent()) },
+        summary = listOfNotNull(stringResource(R.string.week_course_in_progress).takeIf { active },
+            strings.periodLabel(slot.meeting), slot.meeting.place.takeIf(String::isNotBlank)).joinToString(" · "),
+        onClick = { open(slot.entry.course.id) },
+    )
+}
+
+private fun overlappingGroups(items: List<CourseSlot>): List<List<CourseSlot>> {
+    val groups = mutableListOf<MutableList<CourseSlot>>()
+    for (slot in items) {
+        val last = groups.lastOrNull()
+        if (last != null && slot.meeting.start <= last.maxOf { it.meeting.end }) last.add(slot)
+        else groups.add(mutableListOf(slot))
+    }
+    return groups
+}
+
+@Composable
+private fun WeekGrid(
+    slots: List<CourseSlot>, periods: List<String>, monday: LocalDate, today: LocalDate,
+    active: Set<CourseSlot>, display: WeekDisplay, dockPadding: Dp,
+    open: (Long) -> Unit,
+) {
+    val strings = LocalResources.current
+    val colors = MiuixTheme.colorScheme
+    val labelWidth = maxOf(40.dp, (display.fontSize * 3.1f).dp)
+    val rowHeight = display.rowHeight.dp
+    val labelStyle = MiuixTheme.textStyles.footnote1.copy(fontSize = display.fontSize.sp)
+    val headerHeight = maxOf(36.dp, (display.fontSize * 2.7f).dp)
+    val count = maxOf(12, periods.size, slots.maxOfOrNull { it.meeting.end } ?: 0)
+    var group by remember { mutableStateOf<List<CourseSlot>>(emptyList()) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(labelWidth), contentAlignment = Alignment.Center) {
+                Text(strings.getString(R.string.periods), style = labelStyle)
+            }
+            (1..7).forEachIndexed { index, day ->
+                val date = monday.plusDays(index.toLong())
+                val highlight = date == today
+                Column(
+                    Modifier.weight(1f).height(headerHeight)
+                        .background(if (highlight) colors.primaryContainer else colors.surface,
+                            RoundedCornerShape(10.dp)),
+                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val foreground = if (highlight) colors.onPrimaryContainer else colors.onSurface
+                    Text(strings.weekday(day, java.time.format.TextStyle.SHORT), color = foreground, style = labelStyle, maxLines = 1)
+                    Text("${date.monthValue}/${date.dayOfMonth}", color = foreground,
+                        style = labelStyle)
+                }
+            }
+        }
+        val scroll = rememberScrollState()
+        ScrollEdgeViewport(Modifier.fillMaxWidth().weight(1f), scrollOffset = { scroll.value.toFloat() }) { capture ->
+            Row(capture.fillMaxWidth().verticalScroll(scroll).padding(bottom = dockPadding + 12.dp)) {
+                Column(Modifier.width(labelWidth)) {
+                    for (period in 1..count) {
+                        Column(Modifier.height(rowHeight).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
+                            Text(period.toString(), style = labelStyle)
+                            periods.getOrNull(period - 1)?.substringBefore('-')?.let { start ->
+                                Text(start, style = labelStyle, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                for (day in 1..7) {
+                    Box(Modifier.weight(1f).height(rowHeight * count)) {
+                        Column(Modifier.fillMaxSize()) {
+                            repeat(count) {
+                                Box(Modifier.fillMaxWidth().height(rowHeight)
+                                    .border(0.5.dp, colors.outline.copy(alpha = 0.35f)))
+                            }
+                        }
+                        overlappingGroups(slots.filter { it.meeting.day == day }.sortedBy { it.meeting.start }).forEach { events ->
+                            val ongoing = events.firstOrNull { it in active }
+                            val slot = ongoing ?: events.first()
+                            val first = events.first().meeting.start
+                            val last = events.maxOf { it.meeting.end }
+                            val height = rowHeight * (last - first + 1)
+                            val label = if (events.size == 1 || ongoing != null) slot.entry.course.name
+                                else strings.getString(R.string.course_count, events.size)
+                            val details = when {
+                                events.size == 1 -> display.cardDetails(slot.withPeriodTimes(periods), strings)
+                                ongoing != null -> listOf(stringResource(R.string.week_other_courses, events.size - 1))
+                                else -> listOf(slot.entry.course.name)
+                            }
+                            val accent = if (events.size == 1 || ongoing != null) slot.entry.courseAccent() else colors.primary
+                            WeekCourseTile(
+                                label, details, accent, ongoing != null, display,
+                                Modifier.offset(y = rowHeight * (first - 1)).fillMaxWidth().height(height),
+                            ) {
+                                if (events.size == 1) open(slot.entry.course.id) else group = events
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    RetainedDialog(group.takeIf(List<CourseSlot>::isNotEmpty)) { slots, show, finish ->
+        ChoiceDialog(strings.getString(R.string.class_sessions), slots.map { slot ->
+            listOf(slot.entry.course.name, slot.meeting.place).filter(String::isNotBlank).joinToString(" · ")
+        }, { group = emptyList() }, show, finish) { index ->
+            open(slots[index].entry.course.id)
+        }
+    }
+}
+
+@Composable
+internal fun WeekCourseTile(
+    title: String, details: List<String>, accent: Color, active: Boolean, display: WeekDisplay,
+    modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+) {
+    val colors = MiuixTheme.colorScheme
+    val shape = RoundedCornerShape(9.dp)
+    val background = if (active) colors.primaryContainer else courseTileBackground(accent)
+    val foreground = if (active) colors.onPrimaryContainer else courseTileForeground(background)
+    val lineHeight = display.fontSize * 1.12f
+    val text = remember(title, details, active) {
+        buildAnnotatedString {
+            if (active) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(title) }
+            else append(title)
+            details.forEach { detail ->
+                append('\n')
+                append(detail)
+            }
+        }
+    }
+    val style = MiuixTheme.textStyles.footnote1.copy(fontSize = display.fontSize.sp, lineHeight = lineHeight.sp)
+    val inProgress = if (active) stringResource(R.string.week_course_in_progress) else ""
+    Box(
+        modifier.padding(2.dp).clip(shape).background(background)
+            .then(if (active) Modifier.border(2.dp, colors.primary, shape).semantics { stateDescription = inProgress } else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .drawCourseStripe(if (active) colors.primary else accent)
+            .padding(start = 5.dp, end = 3.dp, top = 4.dp, bottom = 4.dp),
+    ) {
+        Text(text, modifier = Modifier.fillMaxWidth(), color = foreground, style = style,
+            softWrap = true, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+internal fun CourseSearchResults(
+    query: String,
+    entries: List<CourseEntry>,
+    listState: LazyListState,
+    modifier: Modifier,
+    searchBarSpace: Dp,
+    bottomInset: Dp,
+    open: (Long) -> Unit,
+) {
+    val strings = LocalResources.current
+    val search = query.trim()
+    val results = remember(entries, search) {
+        if (search.isEmpty()) emptyList() else entries.filter { item ->
+            val fields = listOf(item.course.name, item.course.teacher) + item.meetings.map { it.place }
+            fields.any { it.contains(search, ignoreCase = true) }
+        }
+    }
+    LaunchedEffect(search) {
+        if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+            listState.scrollToItem(0)
+        }
+    }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = SchedulePageMargin, end = SchedulePageMargin,
+            top = searchBarSpace + ControlSpacing, bottom = bottomInset + ControlSpacing),
+        verticalArrangement = Arrangement.spacedBy(ControlSpacing),
+        state = listState,
+    ) {
+        items(results, key = { it.course.id }) { item ->
+            Card(Modifier.fillMaxWidth()) {
+                ArrowPreference(title = item.course.name, summary = item.course.teacher.takeIf(String::isNotBlank),
+                    startAction = { CourseColorDot(item.courseAccent()) },
+                    onClick = { open(item.course.id) })
+            }
+        }
+        if (search.isNotEmpty() && results.isEmpty()) item { Description(strings.getString(R.string.no_course_matches)) }
+    }
+}
+
+@Composable
+internal fun CourseDetail(
+    entry: CourseEntry,
+    table: Timetable?,
+    changes: List<ScheduleChange>,
+    addTask: () -> Unit,
+    addExam: () -> Unit,
+    onColorChange: (Int?) -> Unit,
+    openChange: (Meeting) -> Unit,
+    delete: () -> Unit,
+) = PageList {
+    val strings = LocalResources.current
+    val course = entry.course
+    var confirming by remember { mutableStateOf(false) }
+    Group(course.name) {
+        CourseColorPreference(entry.personal?.colorArgb, entry.automaticAccentArgb(), onChange = onColorChange)
+        val details = listOf(course.teacher, course.code, table?.term.orEmpty()).filter(String::isNotBlank)
+        if (details.isNotEmpty()) Description(details.joinToString(" · "))
+    }
+    Group(strings.getString(R.string.class_sessions)) {
+        if (entry.meetings.isEmpty()) Description(strings.getString(R.string.no_class_sessions))
+        entry.meetings.forEach { meeting ->
+            val day = meeting.day.takeIf { it in 1..7 }?.let { strings.weekday(it) }.orEmpty()
+            val weeks = meeting.weeks.takeIf(String::isNotBlank)?.let { strings.getString(R.string.labeled_weeks, it) }.orEmpty()
+            Description(listOf(day, strings.periodLabel(meeting), meeting.place, weeks)
+                .filter(String::isNotBlank).joinToString(" · "))
+            if (meeting.day != 0 && table != null) {
+                val patches = changes.count { it.meetingId == meeting.id }
+                ArrowPreference(title = strings.getString(R.string.edit_class_session), summary = if (patches > 0) strings.getString(R.string.class_session_changes, patches) else null,
+                    onClick = { openChange(meeting) })
+            }
+        }
+    }
+    Group(strings.getString(R.string.study)) {
+        ArrowPreference(title = strings.getString(R.string.add_task), onClick = addTask)
+        ArrowPreference(title = strings.getString(R.string.add_exam), onClick = addExam)
+    }
+    Group(strings.getString(R.string.personal_details)) {
+        val personal = entry.personal
+        val personalFields = listOf(strings.getString(R.string.textbooks) to personal?.textbooks, strings.getString(R.string.personal_notes) to personal?.notes)
+        personalFields.forEach { (title, value) -> Description("$title · ${value.orEmpty().ifBlank { strings.getString(R.string.empty_value) }}") }
+    }
+    val fields = courseFields(table, entry).filter { it.values.isNotEmpty() }
+    if (fields.isNotEmpty()) Group(strings.getString(R.string.course_field_settings)) {
+        fields.forEach { item -> Description(strings.getString(R.string.course_field_summary_line, item.field.displayName(strings), item.values.joinToString(strings.listSeparator()))) }
+    }
+    PageAction(strings.getString(R.string.delete_course), MiuixIcons.Glass.Delete) { confirming = true }
+    ConfirmDialog(confirming, strings.getString(R.string.delete_course_title), strings.getString(R.string.delete_course_summary), { confirming = false }, confirm = delete)
+}
