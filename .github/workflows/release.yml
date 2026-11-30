@@ -37,9 +37,6 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Install Android SDK
-        run: sdkmanager --channel=3 "platforms;android-37.2" "build-tools;37.0.0"
-
       - name: 解码签名密钥
         run: |
           $bytes = [Convert]::FromBase64String("${{ secrets.KEYSTORE_BASE64 }}")
@@ -127,7 +124,12 @@ jobs:
       - name: 校验签名并生成 SHA-256
         run: |
           apk="${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk"
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          apksigner="$(command -v apksigner || true)"
+          if [ -z "$apksigner" ]; then
+            apksigner="$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          fi
+          "$apksigner" verify "$apk"
           sha256sum "$apk" > "$apk.sha256"
 
       - name: 提交版本更新
