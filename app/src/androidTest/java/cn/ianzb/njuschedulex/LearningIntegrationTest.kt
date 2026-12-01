@@ -11,6 +11,36 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LearningIntegrationTest {
+    @Test fun importedFinalExamUsesSchoolTimeAndDoesNotDuplicateExistingExam() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        try {
+            val repo = ScheduleRepository(db)
+            val table = Timetable(source = "UndergraduateOffice", term = "测试学期", firstMonday = "2026-09-07")
+            val row = PlannedCourse(Course(tableId = 0, sourceKey = "C1", name = "统计学",
+                examTime = "2026年12月20日 09:00–11:00", examPlace = "教学楼"), emptyList())
+            val preview = repo.preview(table.source, table.term, listOf(row))
+            val id = repo.applyImport(table, preview.second, setOf(0))
+            repo.importExistingFinalExams()
+            val exam = repo.dao.exams(id).single()
+            assertEquals(ExamType.Final.name, exam.type)
+            assertEquals("2026-12-20", exam.date)
+            assertEquals("09:00", exam.time)
+            assertEquals("11:00", exam.endTime)
+            assertEquals("教学楼", exam.place)
+            assertFalse(configuredCourseFields(repo.dao.findTable(table.source, table.term)!!.courseFields)
+                .any { it.id == FinalExamField || it.id == ExamPlaceField })
+            repo.dao.saveExam(exam.copy(place = ""))
+            repo.importExistingFinalExams(includeMissing = false)
+            assertEquals("教学楼", repo.dao.exams(id).single().place)
+            repo.dao.saveExam(exam.copy(place = "手动设置的考场"))
+            repo.importExistingFinalExams(includeMissing = false)
+            assertEquals("手动设置的考场", repo.dao.exams(id).single().place)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun learningFollowsCourseImportAndBackupAndSurvivesCourseDeletion() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val first = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()

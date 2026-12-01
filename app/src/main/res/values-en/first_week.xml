@@ -10,4 +10,6 @@
     <string name="next_month">Next month</string>
     <string name="cancel_first_week">Cancel</string>
     <string name="confirm_first_week">Done</string>
+    <string name="timetable_first_day">First day of the timetable</string>
+    <string name="timetable_first_day_result">The timetable starts on %1$s</string>
 </resources>

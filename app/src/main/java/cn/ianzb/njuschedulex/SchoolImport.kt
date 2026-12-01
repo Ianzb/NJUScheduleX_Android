@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -7,6 +7,23 @@ import java.security.MessageDigest
 import org.json.JSONObject
 import org.json.JSONTokener
 
+internal fun formatWeekRanges(raw: String): String {
+    val weeks = SchoolImport.parseWeeks(raw) ?: return raw
+    if (weeks.isEmpty()) return ""
+    val ranges = mutableListOf<IntRange>()
+    var start = weeks.first()
+    var end = start
+    for (week in weeks.drop(1)) {
+        if (week != end + 1) {
+            ranges += start..end
+            start = week
+        }
+        end = week
+    }
+    ranges += start..end
+    return ranges.joinToString(", ") { if (it.first == it.last) "${it.first}" else "${it.first}-${it.last}" }
+}
+
 enum class SchoolSource(
     val labelRes: Int,
     val descriptionRes: Int,
@@ -14,6 +31,11 @@ enum class SchoolSource(
     private val destination: String,
     private val redirect: String? = null,
 ) {
+    MobileApp(
+        R.string.school_mobile, R.string.school_mobile_summary,
+        "https://ehallapp.nju.edu.cn/gsapp/sys/yddwdkbappnju/*default/index.do",
+        "https://ehallapp.nju.edu.cn/gsapp/sys/yddwdkbappnju/*default/index.do",
+    ),
     UndergraduateOffice(
         R.string.school_undergrad_academics, R.string.school_undergrad_academics_summary,
         "https://authserver.nju.edu.cn/authserver/login?service=https%3A%2F%2Fehallapp.nju.edu.cn%2Fjwapp%2Fsys%2Fwdkb%2F*default%2Findex.do%23%2Fxskcb",
@@ -46,7 +68,7 @@ enum class SchoolSource(
     fun canRead(url: String?): Boolean = url != null && matches(url, destination)
 
     fun canConnect(url: String?): Boolean = url != null && when (this) {
-        UndergraduateOffice, GraduateOffice -> matches(url, destination.substringBefore('#'))
+        MobileApp, UndergraduateOffice, GraduateOffice -> matches(url, destination.substringBefore('#'))
         GraduateSelection -> canRead(url) || redirect?.let { matches(url, it) } == true
         UndergraduateSelection -> canRead(url)
     }

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -16,8 +16,8 @@ internal enum class RuleKind(val labelRes: Int) {
     Reminder(R.string.standard_notification),
     Checklist(R.string.packing_checklist),
     Live(R.string.live_notification),
-    Quiet(R.string.silent_mode_during_class),
-    DoNotDisturb(R.string.dnd_during_class),
+    Quiet(R.string.class_quiet_rules),
+    DoNotDisturb(R.string.class_quiet_rules),
     Summary(R.string.course_field_summary);
 
     val controlsQuiet get() = this == Quiet || this == DoNotDisturb
@@ -75,6 +75,8 @@ internal data class RuleSnapshot(
     val entries: List<CourseEntry>,
     val rules: List<CourseRule>,
     val changes: List<ScheduleChange>,
+    val study: StudySnapshot = StudySnapshot(),
+    val islandPresets: Map<LivePhase, LiveText> = emptyMap(),
 )
 
 internal data class CourseSlot(val entry: CourseEntry, val meeting: Meeting)
@@ -85,6 +87,8 @@ internal data class RuleEvent(
     val ends: Instant,
     val trigger: Instant,
     val summary: String? = null,
+    val checklistCourses: List<CourseEntry> = emptyList(),
+    val summaryValues: Map<String, String> = emptyMap(),
 ) {
     val slot: CourseSlot get() = checkNotNull(courseSlot)
     val courseName get() = courseSlot?.entry?.course?.name
@@ -104,17 +108,19 @@ internal fun originalWeekSlots(
 ): List<CourseSlot> {
     if (week !in 1..table.totalWeeks) return emptyList()
     val monday = weekMonday(table, week)
+    val firstDay = table.firstDay()
     val patches = changes.groupBy(ScheduleChange::meetingId)
     return entries.flatMap { entry ->
         entry.meetings.flatMap { meeting ->
             val overrides = patches[meeting.id].orEmpty()
             buildList {
-                if (meeting.occurs(week) && overrides.none { it.originalWeek == week }) {
+                if (meeting.occurs(week) && (meeting.day == 0 || monday.plusDays(meeting.day - 1L) >= firstDay) &&
+                    overrides.none { it.originalWeek == week }) {
                     add(CourseSlot(entry, meeting))
                 }
                 overrides.forEach { patch ->
                     val newDate = patch.newDate?.let(LocalDate::parse) ?: return@forEach
-                    if (newDate >= monday && newDate < monday.plusDays(7) && meeting.occurs(patch.originalWeek)) {
+                    if (newDate >= maxOf(monday, firstDay) && newDate < monday.plusDays(7) && meeting.occurs(patch.originalWeek)) {
                         add(CourseSlot(entry, meeting.copy(
                             day = newDate.dayOfWeek.value, start = patch.start, end = patch.end, place = patch.place,
                         )))
@@ -132,7 +138,7 @@ internal fun visibleSlots(
     val original = originalWeekSlots(table, entries, changes, week)
     if (table.automationCalendar.isBlank() || week !in 1..table.totalWeeks) return original
     val monday = weekMonday(table, week)
-    val days = decodeCalendar(table.automationCalendar).filter { it.date in monday..monday.plusDays(6) }
+    val days = decodeCalendar(table.automationCalendar).filter { it.date in maxOf(monday, table.firstDay())..monday.plusDays(6) }
         .filterNot(CalendarDay::requiresMapping)
     if (days.isEmpty()) return original
     val replaced = days.map { it.date.dayOfWeek.value }.toSet()
@@ -147,10 +153,11 @@ internal fun visibleSlots(
 }
 
 internal fun packingItems(rule: CourseRule, entry: CourseEntry): List<String> =
-    (itemNames(rule.message) + (
-        decodeFieldValues(entry.personal?.courseFieldValues.orEmpty()).find { it.field.id == SuppliesField }?.values
-            ?: itemNames(entry.personal?.supplies.orEmpty())
-    )).distinct()
+    distinctItems(itemNames(rule.message) + entry.itemsToBring())
+
+internal fun RuleEvent.packingItems(): List<String> =
+    if (courseSlot != null) packingItems(rule, courseSlot.entry)
+    else distinctItems(itemNames(rule.message) + checklistCourses.flatMap(CourseEntry::itemsToBring))
 
 internal fun draftFromLanguage(text: String, base: CourseRule, courseNames: List<CourseEntry>): CourseRule? {
     val normalized = text.trim()

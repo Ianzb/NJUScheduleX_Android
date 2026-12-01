@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -40,6 +40,7 @@ internal fun CourseEditor(
     table: Timetable?,
     totalWeeks: Int,
     periodCount: Int,
+    onAddExam: (() -> Unit)?,
     onSave: suspend (PlannedCourse, Personal) -> Unit,
 ) {
     val strings = LocalResources.current
@@ -55,12 +56,12 @@ internal fun CourseEditor(
     }
     var name by remember { mutableStateOf(original.name) }
     var teacher by remember { mutableStateOf(original.teacher) }
-    var textbooks by remember { mutableStateOf(personal.textbooks) }
-    val presets = remember(table?.courseFields) { decodeCourseFields(table?.courseFields.orEmpty()) }
-    val initialFields = remember(entry, presets) { courseFields(table, entry) }
+    val presets = remember(table?.courseFields) { configuredCourseFields(table?.courseFields.orEmpty()) }
+    val initialFields = remember(entry, presets) { courseEditorFields(table, entry) }
     var fields by remember { mutableStateOf(initialFields) }
     var editField by remember { mutableStateOf<String?>(null) }
-    var notes by remember { mutableStateOf(personal.notes) }
+    val originalSupplies = remember(entry) { encodeItems(entry?.itemsToBring().orEmpty()) }
+    var supplies by remember { mutableStateOf(originalSupplies) }
     var colorArgb by rememberSaveable { mutableStateOf(personal.colorArgb) }
     val automaticArgb = rememberSaveable { automaticCourseColor(original.id.takeIf { it != 0L } ?: kotlin.random.Random.nextLong()) }
     var meetings by remember { mutableStateOf(initialMeetings) }
@@ -69,21 +70,28 @@ internal fun CourseEditor(
     var failure by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val finalExam = fields.find { it.field.id == FinalExamField }
-    val supplies = fields.find { it.field.id == SuppliesField }
-    val originalExam = initialFields.find { it.field.id == FinalExamField }
-    val originalSupplies = initialFields.find { it.field.id == SuppliesField }
-    val examPlace = fields.find { it.field.id == ExamPlaceField }
     val sourceNotes = fields.find { it.field.id == SchoolNotesField }
     val draft = original.copy(name = name, teacher = teacher,
-        examTime = if (original.sourceKey != null || finalExam == originalExam) original.examTime else finalExam?.values?.firstOrNull().orEmpty(),
-        examPlace = if (original.sourceKey != null) original.examPlace else examPlace?.values?.firstOrNull().orEmpty(),
         sourceNotes = if (original.sourceKey != null) original.sourceNotes else sourceNotes?.values.orEmpty().joinToString("\n"))
-    val personalDraft = personal.copy(textbooks = textbooks,
-        supplies = if (supplies == originalSupplies) personal.supplies else supplies?.values.orEmpty().joinToString("\n"),
-        notes = notes, colorArgb = colorArgb,
-        courseFieldValues = if (fields == initialFields) personal.courseFieldValues else encodeFieldValues(fields))
-    val dirty = draft != original || personalDraft != personal || meetings != initialMeetings
+    val fieldsChanged = fields != initialFields
+    val personalDraft = personal.copy(
+        textbooks = personal.textbooks.takeUnless { fieldsChanged }.orEmpty(),
+        notes = personal.notes.takeUnless { fieldsChanged }.orEmpty(), colorArgb = colorArgb,
+        supplies = if (fieldsChanged || supplies != originalSupplies) supplies else personal.supplies,
+        courseFieldValues = if (fieldsChanged || supplies != originalSupplies) {
+            val oldIds = decodeFieldValues(personal.courseFieldValues).mapTo(mutableSetOf(), { it.field.id })
+            val initialById = initialFields.associateBy { it.field.id }
+            val visible = fields.filter { item ->
+                item.values.isNotEmpty() || item.field.id in oldIds || item != initialById[item.field.id]
+            }
+            val legacyPlace = decodeFieldValues(personal.courseFieldValues).filter {
+                it.field.id == ExamPlaceField && !it.fromSchool
+            }
+            encodeFieldValues(visible + legacyPlace)
+        } else personal.courseFieldValues,
+    )
+    val dirty = draft != original || fieldsChanged || supplies != originalSupplies ||
+        colorArgb != personal.colorArgb || meetings != initialMeetings
 
     fun modify(index: Int, changed: MeetingDraft) {
         meetings = meetings.mapIndexed { idx, old -> if (idx == index) changed else old }
@@ -153,35 +161,29 @@ internal fun CourseEditor(
         PageAction(strings.getString(R.string.add_session), MiuixIcons.Glass.Add) {
             meetings = meetings + MeetingDraft(end = minOf(2, periodCount), weeks = weeks.toSet())
         }
-        Group(strings.getString(R.string.personal_details)) {
-            FormFields {
-                Input(strings.getString(R.string.textbooks), textbooks) { textbooks = it }
-                Input(strings.getString(R.string.personal_notes), notes, lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5)) { notes = it }
-            }
+        if (presets.any { it.id == SuppliesField } || originalSupplies.isNotBlank()) Group(strings.getString(R.string.items)) {
+            ItemsPreference(strings.getString(R.string.edit_items), supplies) { supplies = it }
         }
         val presetIds = presets.mapTo(mutableSetOf(), CourseField::id)
-        if (presets.isNotEmpty()) Group(strings.getString(R.string.preset_course_fields)) {
-            fields.filter { it.field.id in presetIds }.forEach { item ->
-                ArrowPreference(title = item.field.displayName(strings), summary = fieldPreview(item, strings), onClick = { editField = item.field.id })
-            }
-        }
         PageAction(strings.getString(R.string.add_course_field), MiuixIcons.Glass.Add, enabled = !busy && fields.size < 100) {
             editField = ""
         }
-        val customFields = fields.filterNot { it.field.id in presetIds }
-        if (customFields.isNotEmpty()) Group(strings.getString(R.string.custom_course_fields)) {
-            customFields.forEach { item ->
-                ArrowPreference(title = item.field.displayName(strings), summary = fieldPreview(item, strings), onClick = { editField = item.field.id })
+        fields.sortedBy { it.field.id !in presetIds }.forEach { item ->
+            Group(item.field.displayName(strings)) {
+                ArrowPreference(title = fieldPreview(item, strings), onClick = { editField = item.field.id })
             }
+        }
+        if (onAddExam != null) Group(strings.getString(R.string.rules_exams)) {
+            ArrowPreference(title = strings.getString(R.string.add_exam), enabled = !busy, onClick = onAddExam)
         }
         if (busy) Description(strings.getString(R.string.saving_dots))
     }
     val editedField = editField?.let { id -> id to fields.firstOrNull { it.field.id == id } }
     RetainedDialog(editedField) { (id, item), show, finish ->
-        val locked = presets.any { it.id == id }
+        val locked = item?.field?.isStandardTimetableField() == true || presets.any { it.id == id }
         CourseFieldDialog(item, if (locked) emptyList() else fields.filterNot { it.field.id == id }.flatMap { listOf(it.field.name, it.field.displayName(strings)) },
             lockedField = locked, close = { editField = null }, show = show, finish = finish,
-            remove = if (item != null && !locked && id != SchoolNotesField && id != ExamPlaceField && id != FinalExamField) {
+            remove = if (item != null && !locked && id != SchoolNotesField) {
                 { fields = fields.filterNot { it.field.id == id }; editField = null }
             } else null,
         ) { revised ->

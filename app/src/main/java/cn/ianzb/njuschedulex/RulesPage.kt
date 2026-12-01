@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -59,6 +59,7 @@ internal fun RulesPage(
     entries: List<CourseEntry>,
     rules: List<CourseRule>,
     changes: List<ScheduleChange>,
+    study: StudySnapshot,
     alarmMode: ClassAlarmMode,
     onAdd: (RulePreset) -> Unit,
     onEdit: (CourseRule) -> Unit,
@@ -75,15 +76,18 @@ internal fun RulesPage(
     }
 
     var choosing by rememberSaveable { mutableStateOf(false) }
-    PageAction(strings.getString(R.string.new_rule), MiuixIcons.Glass.Add,
-        summary = strings.getString(R.string.new_rule_summary)) { choosing = true }
+    Group(strings.getString(R.string.new_rule)) {
+        ActionPreference(strings.getString(R.string.custom_rule), MiuixIcons.Glass.Add) { onAdd(RulePreset.Custom) }
+        ArrowPreference(title = strings.getString(R.string.new_rule_from_template), onClick = { choosing = true })
+    }
     RetainedDialog(Unit.takeIf { choosing }) { _, show, finish ->
-        ChoiceDialog(strings.getString(R.string.choose_rule_template), RulePreset.entries.map { strings.getString(it.titleRes) },
-            { choosing = false }, show, finish) { onAdd(RulePreset.entries[it]) }
+        val templates = RulePreset.entries.filter { it != RulePreset.Custom }
+        ChoiceDialog(strings.getString(R.string.choose_rule_template), templates.map { strings.getString(it.titleRes) },
+            { choosing = false }, show, finish) { onAdd(templates[it]) }
     }
     RulePermissions()
     RuleCards(rules, entries, onEdit, onToggle, onReorder)
-    UpcomingAutomation(RuleSnapshot(table, entries, rules, changes), alarmMode, onEdit)
+    UpcomingAutomation(RuleSnapshot(table, entries, rules, changes, study), alarmMode, onEdit)
 }
 
 @Composable
@@ -218,7 +222,7 @@ internal fun RulePermissions() {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
     val exact = remember(statusRefresh) { context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms() }
-    val quiet = remember(statusRefresh) { context.getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted }
+    val quiet = rememberClassQuietAccess()
     if (!notificationGranted || !exact || !quiet) {
         Group(strings.getString(R.string.notification_permissions)) {
             if (!notificationGranted) {
@@ -286,9 +290,8 @@ private fun UpcomingAutomation(snapshot: RuleSnapshot, alarmMode: ClassAlarmMode
         val action = event.rule.action
         val details = when {
             action.controlsQuiet -> strings.getString(R.string.quiet_release_at, formatAutomationTime(event.quietEnds(zone)))
-            action == RuleKind.Checklist -> packingItems(event.rule, event.slot.entry).joinToString(strings.listSeparator())
-            action == RuleKind.Summary -> event.summary
-            action == RuleKind.Reminder -> event.rule.message
+            action == RuleKind.Checklist -> event.packingItems().joinToString(strings.listSeparator())
+            action == RuleKind.Summary || action == RuleKind.Reminder -> event.summary ?: event.rule.message
             else -> null
         }
         val systemAlarm = action == RuleKind.Alarm && alarmMode == ClassAlarmMode.SystemClock
@@ -312,7 +315,7 @@ private fun UpcomingAutomation(snapshot: RuleSnapshot, alarmMode: ClassAlarmMode
         if (extra.size > limit) ActionPreference(strings.getString(R.string.show_more_automation), MiuixIcons.Glass.Add) { limit += 12 }
     }
     val nextList = events.orEmpty().firstOrNull {
-        it.starts > now && it.rule.action == RuleKind.Checklist && packingItems(it.rule, it.slot.entry).isNotEmpty()
+        maxOf(it.starts, it.trigger) > now && it.rule.action == RuleKind.Checklist && it.packingItems().isNotEmpty()
     }
     if (nextList != null) PackingChecklist(nextList)
 }
@@ -324,7 +327,7 @@ private fun PackingChecklist(event: RuleEvent) {
     val date = event.starts.atZone(zone).toLocalDate()
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("packing", android.content.Context.MODE_PRIVATE) }
-    val key = "$date/${event.rule.id}/${event.slot.entry.course.id}/${event.starts.epochSecond}"
+    val key = "$date/${event.rule.id}/${event.courseSlot?.entry?.course?.id ?: 0}/${event.starts.epochSecond}"
     var packed by remember(key) { mutableStateOf(preferences.getStringSet(key, emptySet()).orEmpty().toSet()) }
     LaunchedEffect(date) {
         val today = LocalDate.now()
@@ -334,8 +337,9 @@ private fun PackingChecklist(event: RuleEvent) {
         if (staleKeys.isNotEmpty()) preferences.edit { staleKeys.forEach(::remove) }
     }
     Group(strings.getString(R.string.next_class_checklist)) {
-        Description("${event.slot.entry.course.name} · ${event.starts.atZone(zone).format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))}")
-        packingItems(event.rule, event.slot.entry).forEach { item ->
+        Description(listOfNotNull(event.courseName, event.starts.atZone(zone).format(DateTimeFormatter.ofPattern("MM-dd HH:mm")))
+            .joinToString(" · "))
+        event.packingItems().forEach { item ->
             CheckboxPreference(checked = item in packed, onCheckedChange = { state ->
                 packed = if (state) packed + item else packed - item
                 preferences.edit { putStringSet(key, packed) }

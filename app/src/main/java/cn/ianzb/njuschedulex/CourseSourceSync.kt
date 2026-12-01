@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import org.json.JSONArray
@@ -36,7 +36,10 @@ internal class CourseSourceSync(
     private val originalFields = local?.let { schoolValues(it.course, it.meetings) }
     private val localExtras = decodeFieldValues(local?.personal?.courseFieldValues.orEmpty()).associateBy { it.field.id }
     private val current = originalFields?.mapValues { (field, value) ->
-        field.extraId?.let(localExtras::get)?.values?.joinToString("\n") ?: value
+        field.extraId?.let(localExtras::get)?.takeUnless {
+            (field == CourseSyncField.FinalExam || field == CourseSyncField.ExamPlace) && it.fromSchool
+        }
+            ?.values?.joinToString("\n") ?: value
     }.orEmpty()
     private val source = incomingFields.mapValues { (field, value) ->
         val last = previous?.get(field) ?: originalFields?.get(field)
@@ -80,7 +83,13 @@ internal class CourseSourceSync(
         val incomingExtras = importedCourseFields(result).filter { item ->
             item.field.id in replaced || item.values.joinToString("\n") == current[CourseSyncField.entries.first { it.extraId == item.field.id }]
         }
-        val personal = mergeImportedValues(incomingExtras, local?.personal, replaced)
+        val priorPersonal = local?.personal?.let { personal ->
+            val oldPlace = localExtras[ExamPlaceField]
+            if (oldPlace != null && (oldPlace.fromSchool || ExamPlaceField in replaced)) {
+                personal.copy(courseFieldValues = encodeFieldValues(localExtras.values.filterNot { it.field.id == ExamPlaceField }))
+            } else personal
+        }
+        val personal = mergeImportedValues(incomingExtras, priorPersonal, replaced)
         return Triple(result, meetings, personal)
     }
 
@@ -91,6 +100,8 @@ internal class CourseSourceSync(
                 CourseSyncField.Name -> course.name
                 CourseSyncField.Teacher -> course.teacher
                 CourseSyncField.Code -> course.code
+                CourseSyncField.FinalExam -> course.examTime.trim()
+                CourseSyncField.ExamPlace -> course.examPlace.trim()
                 CourseSyncField.Meetings -> scheduleValue(meetings)
                 else -> extras[it.extraId].orEmpty()
             }
@@ -115,7 +126,7 @@ internal fun CourseSyncField.displayValue(value: String, strings: android.conten
             weeks = row.getString(3), place = row.getString(4))
         if (meeting.day == 0) strings.getString(R.string.unscheduled)
         else listOf(strings.weekday(meeting.day), strings.periodLabel(meeting),
-            meeting.weeks.takeIf(String::isNotBlank)?.let { strings.getString(R.string.labeled_weeks, it) }.orEmpty(),
+            formatWeekRanges(meeting.weeks).takeIf(String::isNotBlank)?.let { strings.getString(R.string.labeled_weeks, it) }.orEmpty(),
             meeting.place).filter(String::isNotBlank).joinToString(" · ")
     }
 }

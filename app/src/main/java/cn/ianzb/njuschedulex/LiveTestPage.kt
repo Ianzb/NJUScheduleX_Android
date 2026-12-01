@@ -1,7 +1,8 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.drawWithContent
@@ -16,6 +17,7 @@ import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -36,6 +38,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
@@ -55,7 +61,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun LiveTestPage(
     defaultStyle: LiveNotificationStyle, rules: List<CourseRule>, reminders: RuleNotifications,
-    onTemplate: (LivePhase, LiveText) -> Unit,
+    islandPresets: Map<LivePhase, LiveText>, quietControl: ClassQuietControl, onTemplate: (LivePhase, LiveText) -> Unit,
     takeTemplateResult: () -> Pair<LivePhase, LiveText>?, templateResultAvailable: Boolean,
 ) = PageList {
     val strings = LocalResources.current
@@ -68,8 +74,9 @@ internal fun LiveTestPage(
     var chosenStyle by rememberSaveable { mutableStateOf(defaultStyle) }
     val style = chosenStyle.takeIf { it in styles } ?: LiveNotificationStyle.Native
     var custom by rememberSaveable { mutableStateOf("") }
-    val options = remember(source?.automation, custom) {
-        if (custom.isNotEmpty()) AutomationOptions.decode(custom) else source?.options ?: AutomationOptions()
+    val options = remember(source?.automation, custom, islandPresets, style) {
+        val base = if (custom.isNotEmpty()) AutomationOptions.decode(custom) else source?.options ?: AutomationOptions()
+        if (style == LiveNotificationStyle.XiaomiIsland) base.copy(liveTexts = islandPresets + base.liveTexts) else base
     }
     LaunchedEffect(templateResultAvailable) {
         if (templateResultAvailable) takeTemplateResult()?.let { (stage, value) ->
@@ -78,6 +85,8 @@ internal fun LiveTestPage(
     }
     var feedback by rememberSaveable { mutableIntStateOf(0) }
     var sent by rememberSaveable { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val previewTime = remember(phase) { Instant.now() }
     val zone = ZoneId.systemDefault()
     val sample = remember(phase, strings, options, previewTime) { liveTestEvent(phase, previewTime, strings, options) }
@@ -97,6 +106,7 @@ internal fun LiveTestPage(
                 sourceId = templates.getOrNull(index - 1)?.id ?: 0
                 custom = ""
             }, backdrop = backdrop)
+        if (templates.isNotEmpty()) Description(stringResource(R.string.live_template_source_summary))
         ArrowPreference(title = stringResource(R.string.edit_phase_template, strings.getString(phase.labelRes)),
             onClick = { onTemplate(phase, options.liveTexts[phase] ?: LiveText()) })
         if (custom.isNotEmpty()) ArrowPreference(title = stringResource(R.string.live_reset_test_template), onClick = { custom = "" })
@@ -119,17 +129,24 @@ internal fun LiveTestPage(
             appearance.expandedGlowArgb?.let(::Color) ?: MiuixTheme.colorScheme.primary,
         ) else Modifier
         Column(Modifier.fillMaxWidth().then(glow).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ControlSpacing)) {
-                if (island) appearance.expandedIcon.drawable?.let { icon ->
-                    Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp), tint = Color.Unspecified)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ControlSpacing)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val title = if (island) appearance[IslandField.ExpandedTitle] else appearance.title
+                    if (title.isNotBlank()) Text(title, fontWeight = FontWeight.SemiBold)
+                    val body = if (island) appearance[IslandField.Secondary] else appearance.detail
+                    if (body.isNotBlank()) Text(body, style = MiuixTheme.textStyles.body2)
+                    if (island) appearance.extraSecondary.forEach { Text(it, style = MiuixTheme.textStyles.body2) }
                 }
-                val title = if (island) appearance[IslandField.ExpandedTitle] else appearance.title
-                if (title.isNotBlank()) Text(title, fontWeight = FontWeight.SemiBold)
+                if (island) when (appearance.expandedIcon) {
+                    ExpandedIslandIcon.None -> Unit
+                    ExpandedIslandIcon.Course -> Box(Modifier.align(Alignment.Top).size(20.dp), contentAlignment = Alignment.TopEnd) {
+                        Box(Modifier.size(10.dp).background(Color(appearance.courseAccentArgb), CircleShape))
+                    }
+                    ExpandedIslandIcon.App -> AppIcon(Modifier.size(24.dp))
+                }
             }
-            val body = if (island) appearance[IslandField.Secondary] else appearance.detail
-            if (body.isNotBlank()) Text(body, style = MiuixTheme.textStyles.body2)
             if (island) {
-                appearance.extraSecondary.forEach { Text(it, style = MiuixTheme.textStyles.body2) }
                 val details = nativeIslandDetails.map { (label, value) -> IslandDetail(appearance[label], appearance[value]) }
                     .filter { it.caption.isNotBlank() || it.value.isNotBlank() } + appearance.extraDetails
                 details.chunked(2).forEach { pair ->
@@ -143,27 +160,47 @@ internal fun LiveTestPage(
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
+                if (appearance.expandedQuietToggle && phase != LivePhase.After) {
+                    TextButton(
+                        text = stringResource(quietControl.actionLabel(false)),
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.align(Alignment.End),
+                    )
+                }
             } else if (appearance.chip.isNotBlank()) Text(appearance.chip, style = MiuixTheme.textStyles.footnote1)
         }
     }
     Group(stringResource(R.string.lock_screen_aod)) { Description(appearance.publicText) }
+    if (island && appearance.expandedQuietToggle) Description(stringResource(R.string.island_quiet_test_summary))
     Row(Modifier.fillMaxWidth().padding(horizontal = SchedulePageMargin, vertical = ControlSpacing),
         horizontalArrangement = Arrangement.spacedBy(ControlSpacing), verticalAlignment = Alignment.CenterVertically) {
         TextButton(stringResource(R.string.live_notification_test), onClick = {
-            val result = runCatching { reminders.testLive(phase, style, sample) }
-            val shown = result.getOrNull()
-            sent = sent || shown != null
-            feedback = when {
-                result.isFailure -> R.string.live_test_failed
-                shown == null -> R.string.live_notification_test_permission
-                shown != style -> R.string.live_notification_test_fallback
-                else -> R.string.live_notification_test_sent
+            sending = true
+            scope.launch {
+                try {
+                    val shown = withContext(Dispatchers.IO) { reminders.testLive(phase, style, sample) }
+                    sent = sent || shown != null
+                    feedback = when {
+                        shown == null -> R.string.live_notification_test_permission
+                        shown != style -> R.string.live_notification_test_fallback
+                        else -> R.string.live_notification_test_sent
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    feedback = R.string.live_test_failed
+                } finally {
+                    sending = false
+                }
             }
-        }, modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary())
-        if (sent) InlineIconAction(stringResource(R.string.live_stop_test), MiuixIcons.Glass.Delete) {
-            reminders.clearLiveTest()
-            sent = false
-            feedback = 0
+        }, modifier = Modifier.weight(1f), enabled = !sending, colors = ButtonDefaults.textButtonColorsPrimary())
+        if (sent) InlineIconAction(stringResource(R.string.live_stop_test), MiuixIcons.Glass.Delete, enabled = !sending) {
+            scope.launch {
+                withContext(Dispatchers.IO) { reminders.clearLiveTest() }
+                sent = false
+                feedback = 0
+            }
         }
     }
     when (feedback) {
@@ -180,9 +217,12 @@ private val nativeIslandDetails = listOf(
 )
 
 @Composable
-internal fun LiveTemplateEditor(phase: LivePhase, original: LiveText, apply: (LiveText) -> Unit) {
+internal fun LiveTemplateEditor(
+    phase: LivePhase, original: LiveText, summaryFields: List<SummaryField>, islandOnly: Boolean = false, apply: (LiveText) -> Unit,
+) {
     val strings = LocalResources.current
     var activeField by remember { mutableStateOf<TextFieldState?>(null) }
+    var summaryTarget by remember { mutableStateOf<TextFieldState?>(null) }
     val defaults = IslandField.entries.associateWith { original.islandTemplate(it, phase, strings) }
     val standaloneFields = listOf(IslandField.Left, IslandField.Right, IslandField.ExpandedTitle)
     val fields = standaloneFields.associateWith { field ->
@@ -215,6 +255,7 @@ internal fun LiveTemplateEditor(phase: LivePhase, original: LiveText, apply: (Li
     var highlightRight by rememberSaveable { mutableStateOf(original.highlightRight) }
     var expandedIcon by rememberSaveable { mutableStateOf(original.expandedIcon) }
     var expandedGlow by rememberSaveable { mutableStateOf(original.expandedGlow) }
+    var expandedQuietToggle by rememberSaveable { mutableStateOf(original.expandedQuietToggle) }
     var glowArgb by rememberSaveable { mutableStateOf(original.expandedGlowArgb) }
 
     val initialDetails = original.islandDetailTemplates(phase, strings) + original.moreDetails
@@ -232,8 +273,10 @@ internal fun LiveTemplateEditor(phase: LivePhase, original: LiveText, apply: (Li
         }
     }
     val focus: (TextFieldState, Boolean) -> Unit = { field, focused ->
-        if (focused) activeField = field
-        else if (activeField === field) activeField = null
+        if (focused) {
+            activeField = field
+            summaryTarget = field
+        } else if (activeField === field) activeField = null
     }
 
     val island = original.island.toMutableMap()
@@ -259,6 +302,7 @@ internal fun LiveTemplateEditor(phase: LivePhase, original: LiveText, apply: (Li
             IslandDetail(caption.text.toString(), value.text.toString())
         }.filter { it.caption.isNotBlank() || it.value.isNotBlank() },
         expandedIcon = expandedIcon, expandedGlow = expandedGlow, expandedGlowArgb = glowArgb,
+        expandedQuietToggle = expandedQuietToggle,
     )
     RegisterEditorActions(dirty = draft != original, busy = false) { apply(draft) }
 
@@ -288,6 +332,7 @@ internal fun LiveTemplateEditor(phase: LivePhase, original: LiveText, apply: (Li
                         val input = secondaryFields.getValue(id)
                         InlineFieldAction(stringResource(R.string.remove_item), MiuixIcons.Glass.Close, onClick = {
                             if (activeField === input) activeField = null
+                            if (summaryTarget === input) summaryTarget = null
                             secondaryIds = secondaryIds - id
                         }) {
                             TemplateInput(stringResource(R.string.island_secondary_number, index + 1), input, focus, Modifier.weight(1f))
@@ -310,6 +355,7 @@ internal fun LiveTemplateEditor(phase: LivePhase, original: LiveText, apply: (Li
                     }
                     ActionPreference(stringResource(R.string.remove_item), MiuixIcons.Glass.Delete) {
                         if (activeField === caption || activeField === value) activeField = null
+                        if (summaryTarget === caption || summaryTarget === value) summaryTarget = null
                         detailIds = detailIds - id
                     }
                 }
@@ -331,11 +377,14 @@ internal fun LiveTemplateEditor(phase: LivePhase, original: LiveText, apply: (Li
                         glowArgb = it
                     }
                 }
+                SwitchPreference(title = stringResource(R.string.island_quiet_toggle),
+                    summary = stringResource(R.string.island_quiet_toggle_summary),
+                    checked = expandedQuietToggle, onCheckedChange = { expandedQuietToggle = it })
             }
             Group(stringResource(R.string.lock_screen_aod)) {
                 FormFields { TemplateInput(stringResource(R.string.lock_screen_aod), publicText, focus) }
             }
-            Group(stringResource(R.string.live_android_preview)) {
+            if (!islandOnly) Group(stringResource(R.string.live_android_preview)) {
                 FormFields {
                     TemplateInput(stringResource(R.string.title), title, focus)
                     TemplateInput(stringResource(R.string.details), detail, focus)
@@ -358,6 +407,9 @@ internal fun LiveTemplateEditor(phase: LivePhase, original: LiveText, apply: (Li
                             modifier = Modifier.focusProperties { canFocus = false }, enabled = activeField != null,
                             minWidth = 0.dp, minHeight = 40.dp, insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp))
                     }
+                }
+                if (summaryFields.isNotEmpty()) SummaryTokenPicker(summaryFields, enabled = summaryTarget != null) {
+                    summaryTarget?.insertTemplateToken(it)
                 }
             }
         }
@@ -383,19 +435,27 @@ private fun Modifier.islandGlowPreview(color: Color): Modifier {
 }
 
 @Composable
-private fun TemplateInput(label: String, state: TextFieldState, onFocus: (TextFieldState, Boolean) -> Unit,
-    modifier: Modifier = Modifier,
+internal fun TemplateInput(label: String, state: TextFieldState, onFocus: (TextFieldState, Boolean) -> Unit = { _, _ -> },
+    modifier: Modifier = Modifier, maxLength: Int? = 180,
 ) {
     TextField(state = state, label = label,
         modifier = modifier.fillMaxWidth().onFocusChanged { onFocus(state, it.hasFocus) },
-        inputTransformation = InputTransformation.maxLengthReject(180))
+        inputTransformation = maxLength?.let { InputTransformation.maxLengthReject(it) },
+        outputTransformation = summaryTokenDisplay)
 }
 
-internal fun TextFieldState.insertTemplateToken(token: String) {
+private val summaryTokenDisplay = OutputTransformation {
+    courseSummaryToken.findAll(asCharSequence().toString()).toList().asReversed().forEach { token ->
+        val key = checkNotNull(token.groups[1])
+        replace(key.range.first - 1, key.range.last + 1, "")
+    }
+}
+
+internal fun TextFieldState.insertTemplateToken(token: String, maxLength: Int = 180) {
     edit {
         val from = selection.min
         val to = selection.max
-        if (length - (to - from) + token.length <= 180) {
+        if (length - (to - from) + token.length <= maxLength) {
             replace(from, to, token)
             selection = TextRange(from + token.length)
         }

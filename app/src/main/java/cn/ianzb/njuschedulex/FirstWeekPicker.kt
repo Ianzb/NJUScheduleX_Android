@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -50,16 +50,16 @@ internal fun firstMondayForWeek(today: LocalDate, currentWeek: Int): LocalDate {
 private enum class FirstWeekPicker { Calendar, Week }
 
 @Composable
-internal fun FirstWeekPreferences(firstMonday: LocalDate?, enabled: Boolean, totalWeeks: Int, onChange: (LocalDate) -> Unit) {
+internal fun FirstWeekPreferences(firstDay: LocalDate?, enabled: Boolean, totalWeeks: Int, anyDay: Boolean = false, onChange: (LocalDate) -> Unit) {
     val today = LocalDate.now()
     val focusManager = LocalFocusManager.current
-    val currentWeek = firstMonday?.let { ChronoUnit.WEEKS.between(it, currentMonday(today)) + 1 }
+    val currentWeek = firstDay?.let { ChronoUnit.WEEKS.between(currentMonday(it), currentMonday(today)) + 1 }
         ?.takeIf { it in 1L..totalWeeks.toLong() }?.toInt()
     var picker by rememberSaveable { mutableStateOf<FirstWeekPicker?>(null) }
 
     ArrowPreference(
-        title = stringResource(R.string.first_monday),
-        summary = firstMonday?.let { displayDate(it) } ?: stringResource(R.string.choose_first_monday),
+        title = stringResource(if (anyDay) R.string.timetable_first_day else R.string.first_monday),
+        summary = firstDay?.let { displayDate(it) } ?: stringResource(R.string.choose_first_monday),
         enabled = enabled,
         onClick = { focusManager.clearFocus(); picker = FirstWeekPicker.Calendar },
     )
@@ -71,7 +71,8 @@ internal fun FirstWeekPreferences(firstMonday: LocalDate?, enabled: Boolean, tot
     )
 
     RetainedDialog(picker?.takeIf { it == FirstWeekPicker.Calendar }) { _, show, finish ->
-        CalendarDateDialog(firstMonday ?: currentMonday(today), mondaysOnly = true,
+        CalendarDateDialog(firstDay ?: currentMonday(today), mondaysOnly = !anyDay,
+            titleRes = R.string.timetable_first_day.takeIf { anyDay },
             onClose = { picker = null }, show = show, finish = finish) {
             onChange(it)
             picker = null
@@ -79,12 +80,12 @@ internal fun FirstWeekPreferences(firstMonday: LocalDate?, enabled: Boolean, tot
     }
     RetainedDialog(picker?.takeIf { it == FirstWeekPicker.Week }) { mode, show, finish ->
         var week by rememberSaveable(mode) { mutableIntStateOf(currentWeek ?: 1) }
-        val choice = firstMondayForWeek(today, week)
+        val choice = firstMondayForWeek(today, week).plusDays((firstDay?.dayOfWeek?.value?.minus(1) ?: 0).toLong())
         val compact = LocalConfiguration.current.screenHeightDp < 480
         GlassDialog(
             show = show, onDismissFinished = finish, backdrop = LocalScheduleBackdrop.current,
             title = stringResource(R.string.set_current_week),
-            summary = stringResource(R.string.first_monday_result, displayDate(choice)),
+            summary = stringResource(if (anyDay) R.string.timetable_first_day_result else R.string.first_monday_result, displayDate(choice)),
             onDismissRequest = { picker = null },
             largeScreen = true.takeIf { compact },
             insideMargin = DpSize(24.dp, if (compact) 12.dp else 24.dp),
@@ -115,6 +116,7 @@ internal fun CalendarDateDialog(
     mondaysOnly: Boolean = false,
     dates: ClosedRange<LocalDate>? = null,
     show: Boolean, finish: () -> Unit,
+    titleRes: Int? = null,
     onSelect: (LocalDate) -> Unit,
 ) {
     var date by rememberSaveable { mutableLongStateOf(initial.toEpochDay()) }
@@ -124,7 +126,7 @@ internal fun CalendarDateDialog(
     val calendarSize = if (compact) Modifier.heightIn(max = (height * 2 / 3 - 150).coerceAtLeast(80).dp) else Modifier
     GlassDialog(
         show = show, onDismissFinished = finish,
-        title = stringResource(if (mondaysOnly) R.string.choose_first_monday else R.string.choose_calendar_date),
+        title = stringResource(titleRes ?: if (mondaysOnly) R.string.choose_first_monday else R.string.choose_calendar_date),
         summary = if (mondaysOnly) stringResource(R.string.only_mondays) else displayDate(choice),
         backdrop = LocalScheduleBackdrop.current,
         onDismissRequest = onClose,

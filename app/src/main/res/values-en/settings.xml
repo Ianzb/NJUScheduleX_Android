@@ -86,9 +86,16 @@
     <string name="system_alarm_status_pending">Transfer status · Pending. The in-app alarm is still scheduled.</string>
     <string name="system_alarm_handoff_prompt">Your class alarm is ready to transfer</string>
     <string name="system_alarm_handoff_prompt_time">Alarm at %1$s · Tap to send to System Clock</string>
-    <string name="course_field_settings">Course fields</string>
-    <string name="course_field_settings_summary">Edit preset fields for all courses in this timetable</string>
+    <string name="course_field_settings">Timetable extra fields</string>
+    <string name="course_field_settings_summary">Manage extra fields shared by all courses in this timetable</string>
     <string name="widget_settings">Home screen widgets</string>
     <string name="widget_font_size">Widget font size</string>
     <string name="review_sync_changes">Review changes from school</string>
+    <string name="insert_summary_field">Insert summary field</string>
+    <string name="summary_token_prefix">summary</string>
+    <string name="island_preset_appearance">HyperIsland appearance presets</string>
+    <string name="island_preset_appearance_summary">Set the default appearance before, during, and after class. Each rule can use its own template.</string>
+    <string name="live_template_source_summary">Choose a rule template to test. Edits here apply only to previews and tests.</string>
+    <string name="rename_timetable">Rename current timetable</string>
+    <string name="timetable_name">Timetable name</string>
 </resources>

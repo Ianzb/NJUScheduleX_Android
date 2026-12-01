@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -19,7 +19,11 @@ data class Timetable(
     @ColumnInfo(defaultValue = "18") val totalWeeks: Int = DefaultTermWeeks,
     @ColumnInfo(defaultValue = "''") val automationCalendar: String = "",
     @ColumnInfo(defaultValue = "''") val courseFields: String = "",
+    @ColumnInfo(defaultValue = "''") val customName: String = "",
+    @ColumnInfo(defaultValue = "0") val firstDayOffset: Int = 0,
 ) {
+    internal fun firstDay(): LocalDate = LocalDate.parse(firstMonday).plusDays(firstDayOffset.toLong())
+
     fun currentWeek(today: LocalDate = LocalDate.now()): Int =
         (Math.floorDiv(ChronoUnit.DAYS.between(LocalDate.parse(firstMonday), today), 7L) + 1)
             .coerceIn(1L, totalWeeks.toLong()).toInt()
@@ -105,6 +109,9 @@ abstract class ScheduleDao {
     @Update
     abstract suspend fun updateTable(table: Timetable)
 
+    @Query("UPDATE Timetable SET customName = :name WHERE id = :id")
+    abstract suspend fun renameTable(id: Long, name: String): Int
+
     @Insert
     abstract suspend fun insertCourse(course: Course): Long
 
@@ -186,13 +193,20 @@ abstract class ScheduleDao {
 
 @Database(
     entities = [Timetable::class, Course::class, Meeting::class, Personal::class, CourseRule::class, ScheduleChange::class, Exam::class, StudyTask::class],
-    version = 8,
+    version = 9,
     autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class ScheduleDatabase : RoomDatabase() {
     abstract fun schedule(): ScheduleDao
 
     companion object {
+        val FROM_8_TO_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Timetable ADD COLUMN customName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE Timetable ADD COLUMN firstDayOffset INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         val FROM_7_TO_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE Course ADD COLUMN sourceSnapshot TEXT NOT NULL DEFAULT ''")
@@ -304,11 +318,20 @@ data class ImportChange(
 
 fun changesFor(
     existing: List<CourseEntry>, incoming: List<PlannedCourse>, protectedMeetings: Set<Long> = emptySet(),
+    matchAcrossSources: Boolean = false,
 ): List<ImportChange> {
     val previous = existing.filter { it.course.sourceKey != null }.groupBy { it.course.sourceKey }
+    val sourceCourses = previous.values.flatten()
+    val exactKeys = incoming.mapNotNullTo(mutableSetOf()) { it.course.sourceKey }
     val matched = mutableSetOf<Long>()
     val changes = incoming.map { item ->
-        val old = previous[item.course.sourceKey]?.singleOrNull()
+        val old = (previous[item.course.sourceKey]?.singleOrNull()?.takeUnless { it.course.id in matched }
+            ?: if (matchAcrossSources) {
+                sourceCourses.filter { candidate ->
+                    candidate.course.sourceKey !in exactKeys && sameCourseAcrossSources(candidate, item) &&
+                        incoming.count { sameCourseAcrossSources(candidate, it) } == 1
+                }.singleOrNull()?.takeUnless { it.course.id in matched }
+            } else null)
         val review = CourseSourceSync(item, old, protectedMeetings)
         if (old == null) {
             ImportChange(Change.New, item, fieldChanges = review.changes)
@@ -316,12 +339,36 @@ fun changesFor(
             matched += old.course.id
             val (_, _, merged) = review.apply()
             val hasNewFields = merged?.copy(courseId = old.course.id) != old.personal
-            val kind = if (review.changes.isNotEmpty() || hasNewFields) Change.Changed else Change.Same
+            val kind = if (review.changes.isNotEmpty() || hasNewFields ||
+                item.course.sourceKey != old.course.sourceKey) Change.Changed else Change.Same
             ImportChange(kind, item, old, review.changes)
         }
     }
     return changes + previous.values.flatten().filterNot { it.course.id in matched }
         .map { ImportChange(Change.Missing, local = it) }
+}
+
+private fun sourceCourseName(name: String) = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFKC)
+    .replace(Regex("""\s*\([^()]+\)\s*$"""), "").replace(Regex("""\s+"""), "").lowercase()
+
+private fun sameCourseAcrossSources(old: CourseEntry, new: PlannedCourse): Boolean {
+    val local = old.course
+    val incoming = new.course
+    if (local.code.isNotBlank() && incoming.code.isNotBlank()) return local.code.equals(incoming.code, ignoreCase = true)
+    return sourceCourseName(local.name) == sourceCourseName(incoming.name) &&
+        ((local.teacher.isNotBlank() && local.teacher.trim() == incoming.teacher.trim()) ||
+            old.meetings.any { a -> a.day > 0 && new.meetings.any { b -> a.day == b.day && a.start == b.start } })
+}
+
+private fun termIdentity(term: String): String {
+    val compact = term.replace(Regex("""\s+"""), "")
+    val year = Regex("""\d{4}""").find(compact)?.value ?: return compact
+    val season = when {
+        compact.endsWith("-1") || "秋" in compact || "第一学期" in compact -> 1
+        compact.endsWith("-2") || "春" in compact || "第二学期" in compact -> 2
+        else -> return compact
+    }
+    return "$year-$season"
 }
 
 class ScheduleRepository(private val db: ScheduleDatabase) {
@@ -358,11 +405,35 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
         revised.forEachIndexed { index, id -> dao.updateRuleOrder(tableId, id, index) }
     }
 
-    internal suspend fun saveCourseFields(table: Timetable, fields: List<CourseField>) = db.withTransaction {
+    internal suspend fun saveCourseFields(table: Timetable, fields: List<CourseField>, eraseFieldId: String? = null) = db.withTransaction {
         val current = checkNotNull(dao.findTable(table.source, table.term))
         check(current.id == table.id && current.courseFields == table.courseFields)
         val encoded = encodeCourseFields(fields)
         decodeCourseFields(encoded)
+        if (eraseFieldId != null) {
+            check(configuredCourseFields(current.courseFields).any { it.id == eraseFieldId } &&
+                fields.none { it.id == eraseFieldId })
+            dao.snapshot(current.id).forEach { entry ->
+                val course = entry.course
+                val revised = when (eraseFieldId) {
+                    FinalExamField -> course.copy(examTime = "")
+                    ExamPlaceField -> course.copy(examPlace = "")
+                    SchoolNotesField -> course.copy(sourceNotes = "")
+                    else -> course
+                }
+                if (revised != course) dao.updateCourse(revised)
+                val personal = entry.personal ?: return@forEach
+                val values = decodeFieldValues(personal.courseFieldValues)
+                val remaining = values.filterNot { it.field.id == eraseFieldId }
+                val updated = personal.copy(
+                    textbooks = if (eraseFieldId == TextbooksField) "" else personal.textbooks,
+                    notes = if (eraseFieldId == PersonalNotesField) "" else personal.notes,
+                    supplies = if (eraseFieldId == SuppliesField) "" else personal.supplies,
+                    courseFieldValues = if (remaining == values) personal.courseFieldValues else encodeFieldValues(remaining),
+                )
+                if (updated != personal) dao.savePersonal(updated)
+            }
+        }
         dao.updateTable(current.copy(courseFields = encoded))
     }
 
@@ -374,10 +445,11 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
     }
 
     internal suspend fun updateTerm(original: Timetable, table: Timetable, draft: List<PeriodDraft>) = db.withTransaction {
-        require(table.totalWeeks in teachingWeeks)
+        require(table.totalWeeks in teachingWeeks && table.firstDayOffset in 0..6 && parseMonday(table.firstMonday) != null)
         val stored = checkNotNull(dao.findTable(table.source, table.term))
         require(stored.id == table.id)
-        if (stored.firstMonday != original.firstMonday || stored.totalWeeks != original.totalWeeks ||
+        if (stored.firstMonday != original.firstMonday || stored.firstDayOffset != original.firstDayOffset ||
+            stored.totalWeeks != original.totalWeeks ||
             stored.periodTimes() != original.periodTimes()) throw TermValidation(R.string.term_settings_changed)
         val periods = table.periodTimes()
         if (periods.size !in 1..30 || !periods.all(::validPeriod) || periods != draft.map(PeriodDraft::time)) {
@@ -396,7 +468,7 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
             if ((1..schoolPeriods).any { it != remapped[it] }) throw TermValidation(R.string.term_school_period_numbers)
         }
         val changes = dao.changes(table.id)
-        if (changes.any { change -> change.newDate?.dateOrNull()?.let { academicWeek(table, it) < 1 } == true }) {
+        if (changes.any { change -> change.newDate?.dateOrNull()?.let { it < table.firstDay() } == true }) {
             throw TermValidation(R.string.term_changed_date_before_start)
         }
         val minimum = table.minimumWeeks(entries, changes)
@@ -426,15 +498,26 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
                 if (updated != options.periods) dao.saveRule(rule.copy(automation = options.copy(periods = updated).encode()))
             }
         }
-        dao.updateTable(table.copy(automationCalendar = stored.automationCalendar, courseFields = stored.courseFields))
+        dao.updateTable(table.copy(automationCalendar = stored.automationCalendar, courseFields = stored.courseFields,
+            customName = stored.customName))
     }
 
     suspend fun preview(source: String, term: String, incoming: List<PlannedCourse>): Pair<Timetable?, List<ImportChange>> =
         db.withTransaction {
-            val existing = dao.findTable(source, term)
+            val existing = importTarget(source, term)
             val locked = existing?.let { dao.changes(it.id).mapTo(mutableSetOf(), ScheduleChange::meetingId) }.orEmpty()
-            existing to changesFor(existing?.let { dao.snapshot(it.id) }.orEmpty(), incoming, locked)
+            existing to changesFor(existing?.let { dao.snapshot(it.id) }.orEmpty(), incoming, locked,
+                matchAcrossSources = existing != null && existing.source != source)
         }
+
+    private suspend fun importTarget(source: String, term: String): Timetable? {
+        dao.findTable(source, term)?.let { return it }
+        if (source != SchoolSource.MobileApp.name) return null
+        val candidates = dao.allTables().filter {
+            it.source in SchoolSource.entries.map(SchoolSource::name) && termIdentity(it.term) == termIdentity(term)
+        }
+        return candidates.singleOrNull { it.source == source } ?: candidates.singleOrNull()
+    }
 
     suspend fun applyImport(
         table: Timetable,
@@ -444,10 +527,11 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
     ): Long = db.withTransaction {
         require(selected.any { reviewed[it].type in setOf(Change.New, Change.Changed, Change.Missing) } ||
             reviewed.any { it.type == Change.Same })
-        val current = dao.findTable(table.source, table.term)
+        val current = importTarget(table.source, table.term)
         val incoming = reviewed.mapNotNull { it.incoming }
         val locked = current?.let { dao.changes(it.id).mapTo(mutableSetOf(), ScheduleChange::meetingId) }.orEmpty()
-        check(changesFor(current?.let { dao.snapshot(it.id) }.orEmpty(), incoming, locked) == reviewed) {
+        check(changesFor(current?.let { dao.snapshot(it.id) }.orEmpty(), incoming, locked,
+            matchAcrossSources = current != null && current.source != table.source) == reviewed) {
             "课表已变化，请重新预览"
         }
         val selectedMeetings = selected.flatMap { reviewed[it].incoming?.meetings.orEmpty() }
@@ -457,9 +541,14 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
         val resolved = table.copy(
             totalWeeks = maxOf(table.totalWeeks, selectedMeetings.lastScheduledWeek(), localMinimum, calendarMinimum),
             automationCalendar = calendar,
-            courseFields = current?.courseFields ?: table.courseFields,
+            customName = current?.customName ?: table.customName,
+            firstDayOffset = current?.takeIf { it.firstMonday == table.firstMonday }?.firstDayOffset ?: table.firstDayOffset,
+            courseFields = (current?.courseFields ?: table.courseFields).let { fields ->
+                if (SchoolSource.entries.any { it.name == table.source }) importedTimetableFields(fields) else fields
+            },
         )
         val tableId = current?.id ?: dao.insertTable(resolved.copy(id = 0))
+        val exams = dao.exams(tableId).toMutableList()
         if (current != null && resolved.copy(id = tableId) != current) {
             dao.updateTable(resolved.copy(id = tableId))
         }
@@ -477,6 +566,10 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
                     } else revised.id
                     val merged = personal?.copy(courseId = id)
                     if (merged != null && merged != item.local?.personal) dao.savePersonal(merged)
+                    if (existingCourse == null || revised.examTime != existingCourse.examTime ||
+                        revised.examPlace != existingCourse.examPlace || CourseSyncField.ExamPlace in overwrite[index].orEmpty()) {
+                        addImportedFinalExam(CourseEntry(revised.copy(id = id), meetings, merged).effectiveExamInfo(), exams)
+                    }
                 }
                 Change.Missing -> dao.deleteCourse(requireNotNull(item.local).course.id)
             }
@@ -492,6 +585,7 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
         val stored = dao.findTable(table.source, table.term)
         if (stored == null || stored.id != table.id) return@withTransaction AutomaticSyncResult(SyncStatus(SyncState.TimetableChanged))
         val current = dao.snapshot(table.id)
+        val exams = dao.exams(table.id).toMutableList()
         val locallyAdjusted = dao.changes(table.id).mapTo(mutableSetOf(), ScheduleChange::meetingId)
         val matchedIds = mutableSetOf<Long>()
         var changed = 0
@@ -530,12 +624,40 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
             val courseChanged = updated.copy(sourceSnapshot = old.course.sourceSnapshot) != old.course || scheduleChanged
             if (courseChanged || updated.sourceSnapshot != old.course.sourceSnapshot) writeCourse(updated, meetings)
             if (merged != null && fieldsChanged) dao.savePersonal(merged)
+            if (updated.examTime != old.course.examTime || updated.examPlace != old.course.examPlace) {
+                addImportedFinalExam(CourseEntry(updated, meetings, merged).effectiveExamInfo(), exams)
+            }
             if (courseChanged || fieldsChanged) changed++
         }
         val missing = current.count { it.course.sourceKey != null && it.course.id !in matchedIds }
         val pending = unmatched + missing
         if (pending == 0) AutomaticSyncResult(SyncStatus(SyncState.Completed, courses = changed), completed = true)
         else AutomaticSyncResult(SyncStatus(SyncState.Review, courses = changed, pending = pending), needsReview = true, completed = true)
+    }
+
+    internal suspend fun importExistingFinalExams(includeMissing: Boolean = true) = db.withTransaction {
+        for (table in dao.allTables()) {
+            val exams = dao.exams(table.id).toMutableList()
+            for (entry in dao.snapshot(table.id)) addImportedFinalExam(entry.effectiveExamInfo(), exams, includeMissing)
+        }
+    }
+
+    private suspend fun addImportedFinalExam(course: Course, exams: MutableList<Exam>, includeMissing: Boolean = true) {
+        if (course.sourceKey == null) return
+        val candidate = course.importedFinalExam()
+        val matching = exams.filter { exam ->
+            exam.courseId == course.id && (exam.type == ExamType.Final.name ||
+                (exam.type == null && candidate != null && exam.date == candidate.date && exam.time == candidate.time))
+        }
+        val existing = matching.singleOrNull { candidate != null && it.date == candidate.date && it.time == candidate.time }
+            ?: matching.singleOrNull()
+        if (existing != null && existing.place.isBlank() && course.examPlace.isNotBlank()) {
+            val revised = existing.copy(place = course.examPlace.trim())
+            dao.saveExam(revised)
+            exams[exams.indexOf(existing)] = revised
+        } else if (matching.isEmpty() && includeMissing && candidate != null) {
+            exams += candidate.copy(id = dao.insertExam(candidate))
+        }
     }
 
     internal suspend fun learning(tableId: Long): StudySnapshot = db.withTransaction {
@@ -559,7 +681,8 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
     internal suspend fun reminderSnapshot(activeId: Long): RuleSnapshot? = db.withTransaction {
         val tables = dao.allTables()
         val table = tables.firstOrNull { it.id == activeId } ?: tables.firstOrNull() ?: return@withTransaction null
-        RuleSnapshot(table, dao.snapshot(table.id), dao.rules(table.id), dao.changes(table.id))
+        RuleSnapshot(table, dao.snapshot(table.id), dao.rules(table.id), dao.changes(table.id),
+            StudySnapshot(dao.tasks(table.id), dao.exams(table.id)))
     }
 
     internal suspend fun exportBackup(options: AppOptions, activeId: Long?): BackupFile = db.withTransaction {

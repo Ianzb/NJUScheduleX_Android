@@ -34,4 +34,6 @@
     <string name="export_settings_summary">Save current settings as JSON file</string>
     <string name="import_settings">Import Settings</string>
     <string name="import_settings_summary">Import settings from JSON file</string>
+    <string name="current_changelog_unavailable">No changelog is available for this version.</string>
+    <string name="changelog_confirm">Confirm</string>
 </resources>

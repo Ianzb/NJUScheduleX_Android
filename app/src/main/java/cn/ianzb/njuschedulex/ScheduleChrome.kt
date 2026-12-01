@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -311,7 +311,11 @@ internal fun ScheduleDock(
                     },
                     modifier = Modifier
                         .padding(horizontal = 24.dp)
-                        .glassNavigationBarWidth(items.size),
+                        .glassNavigationBarWidth(
+                            items.size,
+                            trailingActionWidth = if (onSearchClick == null) 0.dp
+                            else GlassNavigationBarDefaults.Height + GlassNavigationBarDefaults.ActionSpacing,
+                        ),
                 )
             }
         }

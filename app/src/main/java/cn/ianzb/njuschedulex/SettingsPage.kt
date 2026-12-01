@@ -1,13 +1,17 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import android.widget.Toast
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalResources
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -19,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -40,6 +43,7 @@ internal fun SettingsPage(
     onCheckUpdate: () -> Unit,
     onOptions: (AppOptions) -> Unit,
     onTablePicker: () -> Unit,
+    onRenameTable: suspend (Long, String) -> Unit,
     onTermSettings: () -> Unit,
     onWeekDisplay: () -> Unit,
     onCourseFields: () -> Unit,
@@ -49,14 +53,17 @@ internal fun SettingsPage(
     onReviewSync: (SchoolSource, IncomingSchedule) -> Unit,
     onBackup: () -> Unit,
     onLiveTest: () -> Unit,
+    onIslandPresets: () -> Unit,
     onAdvanced: () -> Unit,
     onAbout: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ScheduleApplication
     val scope = rememberCoroutineScope()
+    val quietAccess = if (section == SettingsSection.Automation) rememberClassQuietAccess() else false
     val padding = LocalSchedulePagePadding.current
     var showChangelog by remember { mutableStateOf(false) }
+    var renameTable by rememberSaveable { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     val syncTable = table?.takeIf { current ->
         SchoolSource.entries.any { it.name == current.source && it.supportsNativeSync }
@@ -146,14 +153,21 @@ internal fun SettingsPage(
         )
         if (section == SettingsSection.Timetable) settingsGroup(R.string.settings_timetable,
             SettingsRow(R.string.startup_label) {
-                SettingsDropdown(R.string.startup_label,
-                    listOf(R.string.startup_week, R.string.startup_list, R.string.tab_rules, R.string.startup_today),
-                    options.startup,
-                ) { onOptions(options.copy(startup = it)) }
+                val pages = listOf(
+                    3 to R.string.startup_today, 0 to R.string.tab_schedule, 2 to R.string.tab_rules,
+                    4 to R.string.tab_settings, 1 to R.string.startup_list,
+                )
+                SettingsDropdown(R.string.startup_label, pages.map { it.second },
+                    pages.indexOfFirst { it.first == options.startup }.coerceAtLeast(0),
+                ) { onOptions(options.copy(startup = pages[it].first)) }
             },
             SettingsRow(R.string.pick_table) {
                 ArrowPreference(title = stringResource(R.string.pick_table), summary = table?.displayName(androidx.compose.ui.platform.LocalResources.current),
                     enabled = table != null, onClick = onTablePicker)
+            },
+            SettingsRow(R.string.rename_timetable) {
+                ArrowPreference(title = stringResource(R.string.rename_timetable),
+                    enabled = table != null, onClick = { renameTable = true })
             },
             SettingsRow(R.string.term_periods) {
                 ArrowPreference(title = stringResource(R.string.term_periods), enabled = table != null, onClick = onTermSettings)
@@ -241,6 +255,17 @@ internal fun SettingsPage(
                 SystemAlarmTransferPreference()
             } else null,
         )
+        if (section == SettingsSection.Automation) settingsGroup(R.string.class_quiet_rules,
+            SettingsRow(R.string.class_quiet_control) {
+                SettingsDropdown(R.string.class_quiet_control, ClassQuietControl.entries.map { it.labelRes },
+                    options.classQuietControl.ordinal, R.string.class_quiet_control_summary,
+                ) { onOptions(options.copy(classQuietControl = ClassQuietControl.entries[it])) }
+            },
+            if (!quietAccess) SettingsRow(R.string.allow_dnd) {
+                ArrowPreference(title = stringResource(R.string.allow_dnd), summary = stringResource(R.string.allow_dnd_summary),
+                    onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) } })
+            } else null,
+        )
         if (section == SettingsSection.Automation) settingsGroup(R.string.live_notification_settings,
             SettingsRow(R.string.live_notification_style) {
                 SettingsDropdown(R.string.live_notification_style,
@@ -249,6 +274,11 @@ internal fun SettingsPage(
                     if (isXiaomiDevice()) options.liveNotificationStyle.ordinal else 0,
                     if (isXiaomiDevice()) R.string.live_notification_style_summary else R.string.live_island_device_only,
                 ) { onOptions(options.copy(liveNotificationStyle = LiveNotificationStyle.entries[it])) }
+            },
+            SettingsRow(R.string.island_preset_appearance) {
+                ArrowPreference(title = stringResource(R.string.island_preset_appearance),
+                    summary = stringResource(if (isXiaomiDevice()) R.string.island_preset_appearance_summary else R.string.live_island_device_only),
+                    enabled = isXiaomiDevice(), onClick = onIslandPresets)
             },
             SettingsRow(R.string.live_notification_test) {
                 ArrowPreference(title = stringResource(R.string.live_test_title), onClick = onLiveTest)
@@ -303,20 +333,47 @@ internal fun SettingsPage(
         )
     }
 
-    GlassDialog(show = showChangelog, backdrop = LocalScheduleBackdrop.current,
-        title = stringResource(R.string.current_changelog), summary = BuildConfig.VERSION_NAME,
-        onDismissRequest = { showChangelog = false },
-    ) {
-        if (showChangelog) {
-            val changelog = remember(context) {
-                context.assets.open("changelog.md").bufferedReader().useLines { lines ->
-                    lines.drop(1).map { it.trimStart('#').trimStart().replaceFirst(Regex("^- "), "• ") }
-                        .joinToString("\n").trim()
-                }
+    RetainedDialog(table.takeIf { renameTable && section == SettingsSection.Timetable }) { current, show, finish ->
+        val strings = LocalResources.current
+        var name by rememberSaveable(current.id) { mutableStateOf(current.baseName(strings)) }
+        var saving by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+        val close = { if (!saving) renameTable = false }
+        GlassDialog(show = show, onDismissFinished = finish, title = stringResource(R.string.rename_timetable),
+            onDismissRequest = close, backdrop = LocalScheduleBackdrop.current, renderInRootScaffold = true) {
+            Input(stringResource(R.string.timetable_name), name) {
+                name = it.take(60)
+                failed = false
             }
-            DialogScrollColumn(Modifier.heightIn(max = 320.dp)) { Description(changelog) }
+            if (failed) EditorError(stringResource(R.string.save_failed))
+            DialogActions {
+                DialogAction(stringResource(R.string.cancel), close, Modifier.weight(1f), enabled = show && !saving)
+                DialogAction(stringResource(R.string.save), {
+                    saving = true
+                    scope.launch {
+                        try {
+                            onRenameTable(current.id, name.trim())
+                            renameTable = false
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            failed = true
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }, Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show && !saving && name.isNotBlank())
+            }
         }
-        DialogAction(stringResource(R.string.close_dialog), { showChangelog = false }, Modifier.fillMaxWidth())
+    }
+    RetainedDialog(Unit.takeIf { showChangelog }) { _, show, finish ->
+        val notes = remember(context) {
+            runCatching {
+                val markdown = context.assets.open("changelog.md").bufferedReader().use { it.readText() }
+                currentChangelog(markdown, BuildConfig.VERSION_NAME)
+            }.getOrDefault("")
+        }
+        CurrentChangelogDialog(BuildConfig.VERSION_NAME, notes, show, { showChangelog = false }, finish)
     }
 }
 

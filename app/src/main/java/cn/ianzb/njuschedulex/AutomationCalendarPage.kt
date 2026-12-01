@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import androidx.compose.ui.platform.LocalResources
@@ -24,8 +24,8 @@ import top.yukonga.miuix.kmp.icon.glass.Add
 internal fun AutomationCalendarPage(table: Timetable, onSave: suspend (List<CalendarDay>) -> Unit) = PageList {
     val strings = LocalResources.current
     val days = remember(table.automationCalendar) { decodeCalendar(table.automationCalendar) }
-    val termStart = LocalDate.parse(table.firstMonday)
-    val termEnd = termStart.plusWeeks(table.totalWeeks.toLong()).minusDays(1)
+    val termStart = table.firstDay()
+    val termEnd = weekMonday(table, table.totalWeeks + 1).minusDays(1)
     val years = termStart.year..termEnd.year
     var year by rememberSaveable { mutableIntStateOf(LocalDate.now().year.coerceIn(years)) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }

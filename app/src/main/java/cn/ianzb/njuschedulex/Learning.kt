@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import androidx.room.*
@@ -48,6 +48,29 @@ data class StudyTask(
 
 internal enum class ExamType(val labelRes: Int) {
     Midterm(R.string.exam_midterm), Final(R.string.exam_final),
+}
+
+private val schoolExamDate = Regex("""(?<!\d)(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?!\d)日?""")
+private val schoolExamClock = Regex("""(?<!\d)(\d{1,2})[:：](\d{2})(?!\d)""")
+
+internal fun Course.importedFinalExam(): Exam? {
+    val dates = schoolExamDate.findAll(examTime).toList()
+    val date = dates.firstOrNull() ?: return null
+    return runCatching {
+        fun parseDate(match: MatchResult): LocalDate {
+            val (year, month, day) = match.destructured
+            return LocalDate.of(year.toInt(), month.toInt(), day.toInt())
+        }
+        val examDate = parseDate(date)
+        if (dates.any { parseDate(it) != examDate }) return null
+        val times = schoolExamClock.findAll(examTime.substring(date.range.last + 1)).map {
+            LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].toInt())
+        }.toList()
+        if (times.size > 2 || times.size == 2 && times[1] <= times[0]) return null
+        Exam(tableId = tableId, courseId = id, title = "期末考试", date = examDate.toString(),
+            time = times.firstOrNull()?.toString(), endTime = times.getOrNull(1)?.toString(),
+            place = examPlace.trim(), type = ExamType.Final.name)
+    }.getOrNull()
 }
 
 internal fun Exam.localizedTitle(strings: android.content.res.Resources): String =

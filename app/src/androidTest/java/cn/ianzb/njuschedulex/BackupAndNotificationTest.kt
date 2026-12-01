@@ -84,10 +84,13 @@ class BackupAndNotificationTest {
         val legacy = LiveText.decode(org.json.JSONObject("""{"title":"Old title","chip":"Old chip","public":"Old lock"}"""))
         assertEquals("Old chip", legacy.islandTemplate(IslandField.Left, LivePhase.Before, strings))
         assertTrue(legacy.island.isEmpty())
+        assertTrue(legacy.expandedQuietToggle)
+        assertFalse(LiveText.decode(template.copy(expandedQuietToggle = false).encode()).expandedQuietToggle)
         val event = liveTestEvent(LivePhase.InClass, now, strings, options)
         val open = android.app.PendingIntent.getActivity(context, 1,
             android.content.Intent(context, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)
-        val notice = event.liveNotification(context, now, java.time.ZoneOffset.UTC, open, null,
+        val toggle = Notification.Action.Builder(null, "上课静音", open).build()
+        val notice = event.liveNotification(context, now, java.time.ZoneOffset.UTC, open, toggle,
             LiveNotificationStyle.XiaomiIsland, canPromote = false, isTest = true)
         val params = org.json.JSONObject(notice.extras.getString("miui.focus.param").orEmpty()).getJSONObject("param_v2")
         assertEquals("Android title", notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
@@ -97,10 +100,19 @@ class BackupAndNotificationTest {
         assertEquals("Expanded", params.getJSONObject("baseInfo").getString("title"))
         assertEquals("Extra · 1–2 · More details\nPeriods 1–2\nLocation " + strings.getString(R.string.week_example_location),
             params.getJSONObject("baseInfo").getString("subContent"))
-        assertEquals("miui.focus.pic_expanded", params.getJSONObject("picInfo").getString("pic"))
+        assertEquals(1, params.getJSONObject("picInfo").getInt("type"))
+        assertFalse(params.getJSONObject("picInfo").has("pic"))
+        assertFalse(params.getJSONObject("baseInfo").has("picFunction"))
         assertEquals("outer_glow", params.getString("outEffectSrc"))
         assertEquals("#2A72DC", params.getString("outEffectColor"))
-        assertEquals(1, params.getJSONObject("hintInfo").getJSONObject("timerInfo").getInt("timerType"))
+        val hint = params.getJSONObject("hintInfo")
+        assertEquals(1, hint.getJSONObject("timerInfo").getInt("timerType"))
+        val actionInfo = hint.getJSONObject("actionInfo")
+        assertEquals(toggle.title, actionInfo.getString("actionTitle"))
+        val actionKey = actionInfo.getString("action")
+        val islandActions = requireNotNull(notice.extras.getBundle("miui.focus.actions"))
+        assertEquals(toggle.title, islandActions.getParcelable(actionKey, Notification.Action::class.java)?.title)
+        assertFalse(params.has("actions"))
         val big = params.getJSONObject("param_island").getJSONObject("bigIslandArea")
         val left = big.getJSONObject("imageTextInfoLeft")
         assertFalse(left.has("picInfo"))
@@ -111,21 +123,102 @@ class BackupAndNotificationTest {
 
         val removedFields = listOf(IslandField.Secondary, IslandField.SecondaryExtra, IslandField.StatusLabel,
             IslandField.StatusValue, IslandField.LocationLabel, IslandField.LocationValue)
-        val removed = template.copy(island = template.island + removedFields.associateWith { "" })
+        val removed = template.copy(island = template.island + removedFields.associateWith { "" }, expandedQuietToggle = false)
         val removedOptions = options.copy(liveTexts = mapOf(LivePhase.InClass to removed))
         val restored = AutomationOptions.decode(removedOptions.encode())
         assertEquals(removed, restored.liveTexts[LivePhase.InClass])
         val withoutDetails = liveTestEvent(LivePhase.InClass, now, strings, restored).liveNotification(
-            context, now, java.time.ZoneOffset.UTC, open, null, LiveNotificationStyle.XiaomiIsland,
+            context, now, java.time.ZoneOffset.UTC, open, toggle, LiveNotificationStyle.XiaomiIsland,
             canPromote = false, isTest = true,
         )
         val withoutParams = org.json.JSONObject(withoutDetails.extras.getString("miui.focus.param").orEmpty())
             .getJSONObject("param_v2")
         assertFalse(withoutParams.has("hintInfo"))
+        assertFalse(withoutDetails.extras.containsKey("miui.focus.actions"))
         assertFalse(withoutParams.getJSONObject("baseInfo").has("content"))
+
+        val color = 0xFF7B26B4.toInt()
+        val coloredSlot = event.slot.copy(entry = event.slot.entry.copy(
+            personal = Personal(courseId = event.slot.entry.course.id, colorArgb = color)))
+        val courseOptions = options.copy(liveTexts = mapOf(LivePhase.InClass to template.copy(expandedIcon = ExpandedIslandIcon.Course)))
+        val colorNotice = event.copy(courseSlot = coloredSlot, rule = event.rule.copy(automation = courseOptions.encode()))
+            .liveNotification(context, now, java.time.ZoneOffset.UTC, open, null, LiveNotificationStyle.XiaomiIsland, canPromote = false)
+        val pic = org.json.JSONObject(colorNotice.extras.getString("miui.focus.param").orEmpty()).getJSONObject("param_v2").getJSONObject("picInfo")
+        assertEquals(2, pic.getInt("type"))
+        val pictures = requireNotNull(colorNotice.extras.getBundle("miui.focus.pics"))
+        val icon = requireNotNull(pictures.getParcelable(pic.getString("pic"), android.graphics.drawable.Icon::class.java))
+        assertEquals(android.graphics.drawable.Icon.TYPE_BITMAP, icon.type)
+        val bitmap = android.graphics.Bitmap.createBitmap(88, 88, android.graphics.Bitmap.Config.ARGB_8888)
+        val drawable = requireNotNull(icon.loadDrawable(context))
+        drawable.setBounds(0, 0, 88, 88)
+        drawable.draw(android.graphics.Canvas(bitmap))
+        assertEquals(color, bitmap.getPixel(44, 44))
+        assertEquals(android.graphics.Color.TRANSPARENT, bitmap.getPixel(0, 0))
     }
 
-    @Test fun publishesTestLiveNotificationForEveryPhase() {
+    @Test fun islandQuietTestAppliesAndReleasesSystemMode() = runBlocking {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        val style = LiveNotificationStyle.XiaomiIsland
+        org.junit.Assume.assumeTrue(style.availableOn(context) == style && manager.isNotificationPolicyAccessGranted)
+        val originalRinger = audio.ringerMode
+        val originalFilter = manager.currentInterruptionFilter
+        org.junit.Assume.assumeTrue(originalRinger != android.media.AudioManager.RINGER_MODE_SILENT &&
+            originalFilter == NotificationManager.INTERRUPTION_FILTER_ALL)
+        val control = ClassQuietControl.read(context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE))
+        val reminders = (context.applicationContext as ScheduleApplication).reminders
+        suspend fun waitFor(timeout: Long, condition: () -> Boolean) {
+            kotlinx.coroutines.withTimeout(timeout) {
+                while (!condition()) kotlinx.coroutines.delay(100)
+            }
+        }
+        val strings = context.scheduleResources()
+        fun action(title: String) = manager.activeNotifications.firstOrNull { it.tag == CLASS_LIVE && it.id == -1 }
+            ?.notification?.actions?.singleOrNull { it.title.toString() == title }
+        try {
+            assertEquals(style, reminders.testLive(LivePhase.Before, style))
+            val start = strings.getString(control.actionLabel(false))
+            waitFor(5_000) { action(start) != null }
+            requireNotNull(action(start)).actionIntent.send()
+            waitFor(6_000) {
+                (control == ClassQuietControl.DoNotDisturb || audio.ringerMode == android.media.AudioManager.RINGER_MODE_SILENT) &&
+                    (control == ClassQuietControl.Silent || manager.currentInterruptionFilter != originalFilter)
+            }
+            val stop = strings.getString(control.actionLabel(true))
+            waitFor(5_000) { action(stop) != null }
+            requireNotNull(action(stop)).actionIntent.send()
+            waitFor(6_000) { audio.ringerMode == originalRinger && manager.currentInterruptionFilter == originalFilter }
+            waitFor(5_000) { action(start) != null }
+
+            // A system mode active before the notification must survive a full toggle cycle.
+            val condition = android.net.Uri.parse("condition://${context.packageName}/quiet-test-existing-mode")
+            val externalRule = manager.addAutomaticZenRule(android.app.AutomaticZenRule(
+                "Existing mode in quiet test", null, android.content.ComponentName(context, MainActivity::class.java),
+                condition, null, NotificationManager.INTERRUPTION_FILTER_ALARMS, true,
+            ))
+            try {
+                manager.setAutomaticZenRuleState(externalRule, android.service.notification.Condition(
+                    condition, "Existing mode", android.service.notification.Condition.STATE_TRUE,
+                ))
+                waitFor(5_000) { manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALARMS }
+                val ringerWithDnd = audio.ringerMode
+                requireNotNull(action(start)).actionIntent.send()
+                waitFor(6_000) { action(stop) != null }
+                requireNotNull(action(stop)).actionIntent.send()
+                waitFor(6_000) {
+                    action(start) != null && audio.ringerMode == ringerWithDnd &&
+                        manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALARMS
+                }
+            } finally {
+                reminders.clearLiveTest()
+                manager.removeAutomaticZenRule(externalRule)
+            }
+        } finally {
+            reminders.clearLiveTest()
+        }
+    }
+
+    @Test fun publishesTestLiveNotificationForEveryPhase() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
         val manager = context.getSystemService(NotificationManager::class.java)
         val reminders = RuleNotifications(context, ScheduleRepository(db))

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import android.app.AlarmManager
@@ -34,6 +34,7 @@ internal fun AdvancedSettingsPage() = PageList {
     var exact by remember { mutableStateOf(alarms.canScheduleExactAlarms()) }
     var lastRestored by remember { mutableLongStateOf(preferences.getLong(AutomationRecovery.LAST_RESTORED, 0)) }
     var islandAllowed by remember { mutableStateOf(isXiaomiDevice() && miuiFocusAllowed(context)) }
+    val quietAccess = rememberClassQuietAccess()
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableIntStateOf(0) }
 
@@ -113,6 +114,32 @@ internal fun AdvancedSettingsPage() = PageList {
                 onClick = { feedback = 0; select(AdvancedBackend.None) })
         }
         if (feedback != 0) Description(stringResource(feedback))
+    }
+    Group(stringResource(R.string.class_quiet_rules)) {
+        ArrowPreference(
+            title = stringResource(if (quietAccess) R.string.advanced_quiet_granted else R.string.advanced_quiet_grant),
+            summary = if (quietAccess) null else stringResource(R.string.advanced_quiet_summary),
+            enabled = !quietAccess && !busy,
+            onClick = {
+                if (backend == AdvancedBackend.None) {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                } else {
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (context.grantClassQuietAccess()) {
+                                feedback = 0
+                                (context.applicationContext as ScheduleApplication).reminders.refresh()
+                            } else {
+                                feedback = R.string.advanced_change_failed
+                            }
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
+        )
     }
     Group(stringResource(R.string.advanced_background)) {
         SwitchPreference(title = stringResource(R.string.advanced_resident),

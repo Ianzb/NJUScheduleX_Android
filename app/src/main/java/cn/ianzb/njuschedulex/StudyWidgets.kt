@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import android.app.AlarmManager
@@ -33,21 +33,25 @@ class TasksWidgetProvider : StudyWidgetProvider()
 class ExamWidgetProvider : StudyWidgetProvider()
 
 internal object StudyWidgets {
+    private const val COURSE_LIST = "course_list"
+    const val COURSE_LIST_ACTION = "study." + COURSE_LIST
+
     private data class Type(val titleRes: Int, val action: String, val provider: Class<out StudyWidgetProvider>)
     private val today = Type(R.string.widget_today, "today", TodayWidgetProvider::class.java)
     private val tasks = Type(R.string.widget_tasks, "tasks", TasksWidgetProvider::class.java)
     private val exam = Type(R.string.widget_exam, "exams", ExamWidgetProvider::class.java)
-    private data class RowViews(val row: Int, val title: Int, val badge: Int, val detail: Int)
+    private data class RowViews(val row: Int, val title: Int, val badge: Int, val detail: Int, val accent: Int)
     private val rows = listOf(
-        RowViews(R.id.widget_row_one, R.id.widget_one, R.id.widget_badge_one, R.id.widget_detail_one),
-        RowViews(R.id.widget_row_two, R.id.widget_two, R.id.widget_badge_two, R.id.widget_detail_two),
-        RowViews(R.id.widget_row_three, R.id.widget_three, R.id.widget_badge_three, R.id.widget_detail_three),
+        RowViews(R.id.widget_row_one, R.id.widget_one, R.id.widget_badge_one, R.id.widget_detail_one, R.id.widget_accent_one),
+        RowViews(R.id.widget_row_two, R.id.widget_two, R.id.widget_badge_two, R.id.widget_detail_two, R.id.widget_accent_two),
+        RowViews(R.id.widget_row_three, R.id.widget_three, R.id.widget_badge_three, R.id.widget_detail_three, R.id.widget_accent_three),
     )
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
     private val dueFormat = DateTimeFormatter.ofPattern("MM/dd HH:mm")
     private val mutex = Mutex()
     private data class Line(
         val title: String, val action: String, val id: Long = 0, val badge: String = "", val detail: String = "",
+        val accentArgb: Int? = null,
     )
 
     suspend fun refresh(app: ScheduleApplication) = mutex.withLock {
@@ -75,10 +79,12 @@ internal object StudyWidgets {
             val entries = when (type) {
                 today -> lessons.take(3).map { lesson ->
                     val ongoing = lesson.isInProgressAt(now.toLocalTime())
-                    Line(lesson.slot.entry.course.name, "today",
+                    val course = lesson.slot.entry
+                    Line(course.course.name, "today",
                         badge = if (ongoing) strings.getString(R.string.in_class) else lesson.start?.format(clock).orEmpty().ifBlank { strings.getString(R.string.period_number, lesson.slot.meeting.start) },
                         detail = listOfNotNull(lesson.end?.let { strings.getString(R.string.widget_class_ends_at, it.format(clock)) },
-                            lesson.slot.meeting.place.takeIf(String::isNotBlank)).joinToString(" · "))
+                            lesson.slot.meeting.place.takeIf(String::isNotBlank)).joinToString(" · "),
+                        accentArgb = course.personal?.colorArgb ?: course.automaticAccentArgb())
                 }
                 tasks -> items.take(3).map {
                     val due = it.due?.dateTimeOrNull()
@@ -110,7 +116,7 @@ internal object StudyWidgets {
                     height <= 0 -> 3
                     else -> ((height - 27f - font) / (font * 2.45f + 11f)).toInt().coerceIn(1, 3)
                 }
-                val shown = entries.ifEmpty { listOf(Line(empty, type.action)) }.take(rowCount)
+                val shown = entries.ifEmpty { listOf(Line(empty, if (type == today) COURSE_LIST else type.action)) }.take(rowCount)
                 views.setTextViewText(R.id.widget_title, strings.getString(type.titleRes))
                 views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, font + 2)
                 val header = when (type) {
@@ -121,6 +127,9 @@ internal object StudyWidgets {
                 views.setTextViewText(R.id.widget_header_details, header)
                 views.setTextViewTextSize(R.id.widget_header_details, TypedValue.COMPLEX_UNIT_SP, font - 2)
                 views.setOnClickPendingIntent(R.id.widget_title, open(app, id, 0, Line("", type.action)))
+                if (type == today) {
+                    views.setOnClickPendingIntent(R.id.widget_background, open(app, id, 4, Line("", COURSE_LIST)))
+                }
                 for ((index, row) in rows.withIndex()) {
                     val line = shown.getOrNull(index)
                     views.setViewVisibility(row.row, if (line == null) View.GONE else View.VISIBLE)
@@ -130,6 +139,8 @@ internal object StudyWidgets {
                         views.setTextViewText(row.detail, line.detail)
                         views.setViewVisibility(row.badge, if (line.badge.isBlank()) View.GONE else View.VISIBLE)
                         views.setViewVisibility(row.detail, if (line.detail.isBlank() || compact) View.GONE else View.VISIBLE)
+                        views.setViewVisibility(row.accent, if (line.accentArgb == null) View.GONE else View.VISIBLE)
+                        line.accentArgb?.let { views.setInt(row.accent, "setBackgroundColor", it) }
                         views.setTextViewTextSize(row.title, TypedValue.COMPLEX_UNIT_SP, font)
                         views.setTextViewTextSize(row.badge, TypedValue.COMPLEX_UNIT_SP, font - 2)
                         views.setTextViewTextSize(row.detail, TypedValue.COMPLEX_UNIT_SP, font - 2)

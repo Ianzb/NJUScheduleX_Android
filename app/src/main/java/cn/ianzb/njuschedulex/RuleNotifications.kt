@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import android.net.Uri
+import android.provider.Settings
 import androidx.room.Room
 import java.time.Duration
 import java.time.Instant
@@ -30,7 +31,7 @@ import kotlinx.coroutines.sync.withLock
 class ScheduleApplication : Application() {
     internal val database by lazy {
         Room.databaseBuilder(this, ScheduleDatabase::class.java, "schedule.db")
-            .addMigrations(ScheduleDatabase.FROM_1_TO_2, ScheduleDatabase.FROM_4_TO_5, ScheduleDatabase.FROM_5_TO_6, ScheduleDatabase.FROM_6_TO_7, ScheduleDatabase.FROM_7_TO_8)
+            .addMigrations(ScheduleDatabase.FROM_1_TO_2, ScheduleDatabase.FROM_4_TO_5, ScheduleDatabase.FROM_5_TO_6, ScheduleDatabase.FROM_6_TO_7, ScheduleDatabase.FROM_7_TO_8, ScheduleDatabase.FROM_8_TO_9)
             .build()
     }
     internal val repository by lazy { ScheduleRepository(database) }
@@ -86,6 +87,8 @@ internal class RuleNotifications(
     private val notificationManager = context.getSystemService(NotificationManager::class.java)
     private val mutex = Mutex()
     private val quietMode = ClassQuietMode(context)
+    private var quietTest: QuietTest? = null
+    private var quietTestRelease: Job? = null
     private val preferences = context.getSharedPreferences("live_classes", Context.MODE_PRIVATE)
     private val alarmHandoffs = context.getSharedPreferences("system_alarm_handoffs", Context.MODE_PRIVATE)
 
@@ -278,8 +281,11 @@ internal class RuleNotifications(
     }
 
     private suspend fun snapshot(): RuleSnapshot? {
-        val selected = context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getLong("table", 0)
-        return repository.reminderSnapshot(selected)
+        val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+        val snapshot = repository.reminderSnapshot(prefs.getLong("table", 0)) ?: return null
+        return if (isXiaomiDevice() && LiveNotificationStyle.read(prefs) == LiveNotificationStyle.XiaomiIsland)
+            snapshot.copy(islandPresets = readIslandPresets(prefs))
+        else snapshot
     }
 
     private fun schedule(state: RuleSnapshot?, now: Instant, only: DeliveryLane? = null) {
@@ -301,15 +307,34 @@ internal class RuleNotifications(
     }
 
     suspend fun toggleQuiet(key: String) = mutex.withLock {
-        val state = snapshot() ?: return@withLock
-        if (!notificationManager.isNotificationPolicyAccessGranted) return@withLock
+        if (!context.hasClassQuietAccess()) return@withLock
         val now = Instant.now()
+        val state = snapshot()
+        val test = quietTest?.takeIf { it.key == key && now < it.ends }
+        if (test != null) {
+            val enabled = preferences.getLong(QUIET_TEST_UNTIL, 0) > now.toEpochMilli()
+            quietTestRelease?.cancel()
+            preferences.edit {
+                if (enabled) remove(QUIET_TEST_UNTIL) else putLong(QUIET_TEST_UNTIL, test.ends.toEpochMilli())
+            }
+            if (!enabled) {
+                val app = context.applicationContext as ScheduleApplication
+                quietTestRelease = app.background.launch {
+                    delay(Duration.between(Instant.now(), test.ends).toMillis().coerceAtLeast(0) + 1)
+                    mutex.withLock { reconcileTimeline(snapshot(), Instant.now()) }
+                }
+            }
+            reconcileTimeline(state, now)
+            if (notificationsAllowed()) runCatching { postQuietTest(test, now, quiet = !enabled) }
+            return@withLock
+        }
+        if (state == null) return@withLock
         val zone = ZoneId.systemDefault()
-        val active = activeTimelineEvents(timelineEvents(state, now, zone), now, zone)
-        val event = active.firstOrNull { it.rule.action == RuleKind.Live && it.liveOverrideKey() == key }
+        val active = activeTimelineEvents(timelineEvents(state, now, zone, before = now), now, zone)
+        val event = active.firstOrNull { it.rule.action == RuleKind.Live && it.liveOverrideKey() == key && now < it.ends }
             ?: return@withLock
         val overrides = preferences.getStringSet("quiet_overrides", emptySet()).orEmpty().toMutableSet()
-        val enable = !isQuiet(event, active, overrides, now, includeDnd = true)
+        val enable = !isQuiet(event, active, overrides, now)
         overrides.remove("+$key")
         overrides.remove("-$key")
         overrides += (if (enable) "+" else "-") + key
@@ -317,24 +342,25 @@ internal class RuleNotifications(
         reconcileTimeline(state, now)
     }
 
-    private fun timelineEvents(state: RuleSnapshot, now: Instant, zone: ZoneId) =
-        buildEvents(state.copy(rules = state.rules.filter { it.action == RuleKind.Live || it.action.controlsQuiet }),
-            now.minus(Duration.ofDays(3)), now.plus(Duration.ofDays(380)), zone)
+    private fun timelineEvents(
+        state: RuleSnapshot, now: Instant, zone: ZoneId, before: Instant = now.plus(Duration.ofDays(380)),
+    ) = buildEvents(state.copy(rules = state.rules.filter { it.action == RuleKind.Live || it.action.controlsQuiet }),
+        now.minus(Duration.ofDays(3)), before, zone)
 
     private fun activeTimelineEvents(events: List<RuleEvent>, now: Instant, zone: ZoneId) =
         events.filter { it.isTimelineActiveAt(now, zone) }
 
     private fun RuleEvent.liveOverrideKey(): String =
-        listOf(rule.tableId, slot.entry.course.id, slot.meeting.id, starts.toEpochMilli()).joinToString("_")
+        listOf(rule.tableId, courseSlot?.entry?.course?.id ?: 0, courseSlot?.meeting?.id ?: 0,
+            starts.toEpochMilli()).joinToString("_")
 
     private fun isQuiet(
-        event: RuleEvent, events: List<RuleEvent>, overrides: Set<String>, now: Instant, includeDnd: Boolean = false,
+        event: RuleEvent, events: List<RuleEvent>, overrides: Set<String>, now: Instant,
     ): Boolean {
         val key = event.liveOverrideKey()
         if ("+$key" in overrides && now < event.ends) return true
         return "-$key" !in overrides && events.any {
-            (it.rule.action == RuleKind.Quiet || (includeDnd && it.rule.action == RuleKind.DoNotDisturb)) &&
-                it.liveOverrideKey() == key
+            it.rule.action.controlsQuiet && it.liveOverrideKey() == key
         }
     }
 
@@ -347,10 +373,19 @@ internal class RuleNotifications(
         val oldOverrides = preferences.getStringSet("quiet_overrides", emptySet()).orEmpty()
         val overrides = oldOverrides.filter { it.drop(1) in overrideKeys }.toSet()
         if (overrides != oldOverrides) preferences.edit { putStringSet("quiet_overrides", overrides) }
-        quietMode.apply(
-            quiet = ongoing.any { isQuiet(it, ongoing, overrides, now) },
-            dnd = ongoing.any { it.rule.action == RuleKind.DoNotDisturb && "-"+it.liveOverrideKey() !in overrides },
-        )
+        val quietControl = classQuietControl()
+        val quietClassKeys = ongoing.asSequence().filter { it.rule.action.controlsQuiet }
+            .map { it.liveOverrideKey() }.filter { "-$it" !in overrides }.toSet()
+        val manuallyQuiet = ongoing.any { it.rule.action == RuleKind.Live && "+${it.liveOverrideKey()}" in overrides }
+        val testUntil = preferences.getLong(QUIET_TEST_UNTIL, 0)
+        val testActive = testUntil > now.toEpochMilli()
+        if (!testActive && testUntil != 0L) {
+            preferences.edit { remove(QUIET_TEST_UNTIL) }
+            quietTest?.takeIf { now < it.event.ends && notificationsAllowed() }?.let { test ->
+                runCatching { postQuietTest(test, now, quiet = false) }
+            }
+        }
+        quietMode.apply(quietClassKeys.isNotEmpty() || manuallyQuiet || testActive, quietControl)
 
         val canNotify = notificationsAllowed()
         val canControlQuiet = notificationManager.isNotificationPolicyAccessGranted
@@ -367,15 +402,8 @@ internal class RuleNotifications(
             val style = liveNotificationStyle().availableOn(context)
             val canPromote = canPromote(style)
             for (event in visible) {
-                val toggle = if (canControlQuiet && now < event.ends) {
-                    val key = event.liveOverrideKey()
-                    val intent = Intent(context, RuleAlarmReceiver::class.java).setAction(QUIET_ACTION)
-                        .setData(Uri.Builder().scheme("njuschedulex").authority("class-quiet").appendPath(key).build())
-                    val action = PendingIntent.getBroadcast(context, 0, intent,
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                    Notification.Action.Builder(null,
-                        if (isQuiet(event, ongoing, overrides, now, includeDnd = true)) strings.getString(R.string.unsilence_this_class) else strings.getString(R.string.silence_this_class), action).build()
-                } else null
+                val key = event.liveOverrideKey()
+                val toggle = if (now < event.ends) quietAction(key, key in quietClassKeys || "+$key" in overrides) else null
                 notificationManager.notify(CLASS_LIVE, event.eventKey().hashCode(),
                     event.liveNotification(context, now, zone, openApp(event), toggle, style, canPromote))
             }
@@ -397,28 +425,37 @@ internal class RuleNotifications(
         val manualReleases = ongoing.asSequence().filter {
             it.rule.action == RuleKind.Live && "+"+it.liveOverrideKey() in overrides
         }.map(RuleEvent::ends)
-        val upcoming = (transitions + manualReleases).filter { it > now }.minOrNull()
+        val upcoming = (transitions + manualReleases + sequenceOf(Instant.ofEpochMilli(testUntil)))
+            .filter { it > now }.minOrNull()
         if (upcoming == null) pending(DeliveryLane.Timeline, null)?.let(alarmManager::cancel)
         else pending(DeliveryLane.Timeline, upcoming.toEpochMilli())?.let { operation ->
             scheduleSignal(DeliveryLane.Timeline, upcoming.toEpochMilli(), operation)
         }
     }
 
-    fun testLive(
+    suspend fun testLive(
         phase: LivePhase,
         requestedStyle: LiveNotificationStyle = liveNotificationStyle(),
         example: RuleEvent? = null,
-    ): LiveNotificationStyle? {
-        if (!notificationsAllowed()) return null
+    ): LiveNotificationStyle? = mutex.withLock {
+        if (!notificationsAllowed()) return@withLock null
+        stopQuietTest()
         createChannels()
         val now = Instant.now()
         val preview = liveTestEvent(phase, now, strings, example = example)
         val style = requestedStyle.availableOn(context)
         fun post(using: LiveNotificationStyle) {
-            notificationManager.notify(CLASS_LIVE, -1, preview.liveNotification(context, now, ZoneId.systemDefault(),
-                openApp(), null, using, canPromote(using), isTest = true))
+            quietTest = null
+            if (now < preview.ends) {
+                val test = QuietTest(preview, "test:$now", using)
+                postQuietTest(test, now, quiet = false)
+                quietTest = test
+            } else {
+                notificationManager.notify(CLASS_LIVE, -1, preview.liveNotification(context, now, ZoneId.systemDefault(),
+                    openApp(), null, using, canPromote(using), isTest = true))
+            }
         }
-        return try {
+        try {
             post(style)
             style
         } catch (problem: RuntimeException) {
@@ -428,9 +465,43 @@ internal class RuleNotifications(
         }
     }
 
-    fun clearLiveTest() {
+    private data class QuietTest(val event: RuleEvent, val key: String, val style: LiveNotificationStyle) {
+        val ends: Instant get() = event.ends
+    }
+
+    private fun quietAction(key: String, quiet: Boolean): Notification.Action {
+        val intent = Intent(context, RuleAlarmReceiver::class.java).setAction(QUIET_ACTION)
+            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            .setData(Uri.Builder().scheme("njuschedulex").authority("class-quiet").appendPath(key).build())
+        val granted = context.hasClassQuietAccess()
+        val pending = if (granted) PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        else PendingIntent.getActivity(context, 0, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+            PendingIntent.FLAG_IMMUTABLE)
+        val label = strings.getString(if (granted) classQuietControl().actionLabel(quiet) else R.string.island_authorize_quiet)
+        return Notification.Action.Builder(null, label, pending).build()
+    }
+
+    private fun postQuietTest(test: QuietTest, now: Instant, quiet: Boolean) {
+        notificationManager.notify(CLASS_LIVE, -1, test.event.liveNotification(context, now, ZoneId.systemDefault(),
+            openApp(), quietAction(test.key, quiet), test.style, canPromote(test.style), isTest = true))
+    }
+
+    suspend fun clearLiveTest() = mutex.withLock {
+        stopQuietTest()
         notificationManager.cancel(CLASS_LIVE, -1)
     }
+
+    private suspend fun stopQuietTest() {
+        quietTest = null
+        quietTestRelease?.cancel()
+        quietTestRelease = null
+        if (preferences.contains(QUIET_TEST_UNTIL)) {
+            preferences.edit { remove(QUIET_TEST_UNTIL) }
+            reconcileTimeline(snapshot(), Instant.now())
+        }
+    }
+
+    private fun classQuietControl() = ClassQuietControl.read(context.getSharedPreferences("appearance", Context.MODE_PRIVATE))
 
     private fun liveNotificationStyle() =
         LiveNotificationStyle.read(context.getSharedPreferences("appearance", Context.MODE_PRIVATE))
@@ -463,8 +534,8 @@ internal class RuleNotifications(
         val location = event.courseSlot?.meeting?.place.orEmpty()
         val content = listOf(time, location).filter(String::isNotBlank).joinToString(" · ")
         val body = when (rule.action) {
-            RuleKind.Checklist -> packingItems(rule, event.slot.entry).joinToString(strings.listSeparator()).ifBlank { strings.getString(R.string.empty_packing_checklist) }
-            RuleKind.Summary -> event.summary.orEmpty()
+            RuleKind.Checklist -> event.packingItems().joinToString(strings.listSeparator()).ifBlank { strings.getString(R.string.empty_packing_checklist) }
+            RuleKind.Summary, RuleKind.Reminder -> event.summary ?: rule.message
             else -> rule.message
         }
         val message = listOf(content, body).filter(String::isNotBlank).joinToString("\n")
@@ -545,6 +616,7 @@ internal class RuleNotifications(
         private const val CLOCK_HANDOFF_ID = 19272
         const val TIMELINE_ACTION = "cn.ianzb.njuschedulex.TIMELINE"
         const val QUIET_ACTION = "cn.ianzb.njuschedulex.QUIET_TOGGLE"
+        private const val QUIET_TEST_UNTIL = "quiet_test_until"
         const val EXPECTED_AT = "expectedAt"
         private const val CLASS_NOTICE = "class_notice"
     }

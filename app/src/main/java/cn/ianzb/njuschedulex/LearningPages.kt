@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import androidx.compose.ui.platform.LocalResources
@@ -20,7 +20,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-private fun StudyTask.caption(strings: android.content.res.Resources) =
+internal fun StudyTask.caption(strings: android.content.res.Resources) =
     due?.replace('T', ' ') ?: strings.getString(R.string.no_due_date)
 internal fun Exam.caption() = listOfNotNull(
     date, time?.let { start -> endTime?.let { "$start–$it" } ?: start }, place.takeIf(String::isNotBlank),
@@ -40,8 +40,6 @@ internal fun LearningPage(
     onTask: (Long) -> Unit,
     onToggle: (StudyTask) -> Unit,
     onExam: (Long) -> Unit,
-    onConfirmImported: (Course) -> Unit,
-    onCourse: (Long) -> Unit,
 ) = PageList {
     val strings = LocalResources.current
     if (examsSelected) {
@@ -54,17 +52,7 @@ internal fun LearningPage(
                     onClick = { onExam(exam.id) }) }
             }
         }
-        val imports = courses.map(CourseEntry::course).filter { it.examTime.isNotBlank() || it.examPlace.isNotBlank() }
-        if (imports.isNotEmpty()) Group(strings.getString(R.string.imported_exam_info)) {
-            imports.forEach { course ->
-                ArrowPreference(title = course.name, summary = listOf(course.examTime, course.examPlace)
-                    .filter(String::isNotBlank).joinToString(" · "), onClick = { onCourse(course.id) })
-                if (data.exams.none { it.courseId == course.id }) {
-                    ArrowPreference(title = strings.getString(R.string.confirm_imported_exam_date, course.name), onClick = { onConfirmImported(course) })
-                }
-            }
-        }
-        if (data.exams.isEmpty() && imports.isEmpty()) Description(strings.getString(R.string.no_exams))
+        if (data.exams.isEmpty()) Description(strings.getString(R.string.no_exams))
     } else {
         PageAction(strings.getString(R.string.add_task), MiuixIcons.Glass.Add) { onTask(0) }
         val now = LocalDateTime.now()

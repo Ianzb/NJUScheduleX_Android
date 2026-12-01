@@ -63,4 +63,12 @@ class ScheduleRulesTest {
         assertEquals("带教材", draft.message)
         assertEquals(listOf("教材", "水杯", "校园卡"), packingItems(alarm.copy(message = "教材,水杯"), entry))
     }
+
+    @Test fun manuallyEnteredPackingItemsPreservePunctuationAndMergeWithLegacyItems() {
+        val custom = "实验记录（A, B）"
+        val encoded = encodeItems(listOf(custom, " 教材 ", custom, " "))
+        assertEquals(listOf(custom, "教材"), itemNames(encoded))
+        assertEquals(listOf(custom, "教材", "校园卡"), packingItems(alarm.copy(message = encoded), entry))
+        assertEquals("", encodeItems(emptyList()))
+    }
 }

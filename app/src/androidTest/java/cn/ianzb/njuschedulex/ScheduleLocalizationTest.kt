@@ -1,19 +1,44 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
+import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ScheduleLocalizationTest {
+    @Test fun signingOutInvalidatesInFlightCampusSyncAndRequiresSchoolPage() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val fixture = "campus-session-test-${UUID.randomUUID()}"
+        val isolated = object : ContextWrapper(app) {
+            override fun getSharedPreferences(name: String, mode: Int) = app.getSharedPreferences(fixture, mode)
+            override fun getNoBackupFilesDir() = java.io.File(app.cacheDir, fixture)
+        }
+        try {
+            val inFlight = MobileSchoolSession(isolated)
+            inFlight.requireCurrent()
+            MobileSchoolSession(isolated).signOut()
+            assertThrows(SchoolSessionExpired::class.java) { inFlight.requireCurrent(allowNewSignIn = true) }
+            inFlight.invalidate()
+            val next = MobileSchoolSession(isolated)
+            assertThrows(SchoolSessionExpired::class.java) { next.requireCurrent() }
+            next.requireCurrent(allowNewSignIn = true)
+        } finally {
+            app.deleteSharedPreferences(fixture)
+        }
+    }
+
     private fun resources(locale: Locale): Resources {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val configuration = Configuration(context.resources.configuration).apply { setLocale(locale) }
@@ -31,10 +56,11 @@ class ScheduleLocalizationTest {
         assertEquals("第 2 周", chinese.getString(R.string.week_number, 2))
         assertEquals("1 day", english.getQuantityString(R.plurals.day_count, 1, 1))
         assertEquals("2 days", english.getQuantityString(R.plurals.day_count, 2, 2))
-        val supplies = defaultCourseFields.first { it.id == SuppliesField }
-        assertEquals("Items to bring", supplies.displayName(english))
-        assertEquals("需要携带物品", supplies.displayName(chinese))
-        assertEquals("My equipment", supplies.copy(name = "My equipment").displayName(english))
+        val supplies = CourseField(SuppliesField, "需要携带物品", true)
+        assertEquals("Items", supplies.displayName(english))
+        assertEquals("物品", supplies.displayName(chinese))
+        assertEquals("Items", supplies.copy(name = "携带物品").displayName(english))
+        assertEquals("My equipment", CourseField("user-equipment", "My equipment", true).displayName(english))
     }
 
     @Test fun previousSyncStatusAndLiveTemplatesStillWorkAfterSwitchingLanguage() {

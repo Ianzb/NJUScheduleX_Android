@@ -86,9 +86,16 @@
     <string name="system_alarm_status_pending">待添加到系统时钟</string>
     <string name="system_alarm_handoff_prompt">课表闹钟可以提交了</string>
     <string name="system_alarm_handoff_prompt_time">%1$s 响铃 · 点此提交到系统时钟</string>
-    <string name="course_field_settings">课程附加项</string>
-    <string name="course_field_settings_summary">设置本课表所有课程的预设项目</string>
+    <string name="course_field_settings">课表附加项</string>
+    <string name="course_field_settings_summary">管理本课表所有课程共用的附加项</string>
     <string name="widget_settings">桌面小组件</string>
     <string name="widget_font_size">小组件字号</string>
     <string name="review_sync_changes">核对同步变更</string>
+    <string name="insert_summary_field">插入汇总项目</string>
+    <string name="summary_token_prefix">汇总</string>
+    <string name="island_preset_appearance">超级岛预设外观</string>
+    <string name="island_preset_appearance_summary">设置课前、上课中和课后的默认外观。单条规则可以使用自己的模板。</string>
+    <string name="live_template_source_summary">选择要测试的规则模板。这里的编辑只用于预览和测试。</string>
+    <string name="rename_timetable">重命名当前课表</string>
+    <string name="timetable_name">课表名称</string>
 </resources>

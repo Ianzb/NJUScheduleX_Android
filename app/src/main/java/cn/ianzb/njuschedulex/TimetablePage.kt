@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -330,7 +330,7 @@ internal fun CourseSearchResults(
     entries: List<CourseEntry>,
     listState: LazyListState,
     modifier: Modifier,
-    searchBarSpace: Dp,
+    searchBarSpace: () -> Dp,
     bottomInset: Dp,
     open: (Long) -> Unit,
 ) {
@@ -349,8 +349,11 @@ internal fun CourseSearchResults(
     }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = SchedulePageMargin, end = SchedulePageMargin,
-            top = searchBarSpace + ControlSpacing, bottom = bottomInset + ControlSpacing),
+        contentPadding = object : PaddingValues by PaddingValues(
+            start = SchedulePageMargin, end = SchedulePageMargin, bottom = bottomInset + ControlSpacing,
+        ) {
+            override fun calculateTopPadding() = searchBarSpace() + ControlSpacing
+        },
         verticalArrangement = Arrangement.spacedBy(ControlSpacing),
         state = listState,
     ) {
@@ -370,8 +373,9 @@ internal fun CourseDetail(
     entry: CourseEntry,
     table: Timetable?,
     changes: List<ScheduleChange>,
-    addTask: () -> Unit,
-    addExam: () -> Unit,
+    study: StudySnapshot,
+    openTask: (Long) -> Unit,
+    openExam: (Long) -> Unit,
     onColorChange: (Int?) -> Unit,
     openChange: (Meeting) -> Unit,
     delete: () -> Unit,
@@ -381,14 +385,21 @@ internal fun CourseDetail(
     var confirming by remember { mutableStateOf(false) }
     Group(course.name) {
         CourseColorPreference(entry.personal?.colorArgb, entry.automaticAccentArgb(), onChange = onColorChange)
-        val details = listOf(course.teacher, course.code, table?.term.orEmpty()).filter(String::isNotBlank)
-        if (details.isNotEmpty()) Description(details.joinToString(" · "))
+        val details = listOf(
+            R.string.instructor to course.teacher,
+            R.string.course_code to course.code,
+            R.string.term to table?.term.orEmpty(),
+        ).filter { (_, value) -> value.isNotBlank() }
+        if (details.isNotEmpty()) Description(details.joinToString("\n") { (label, value) ->
+            strings.getString(R.string.course_field_summary_line, strings.getString(label), value)
+        })
     }
     Group(strings.getString(R.string.class_sessions)) {
         if (entry.meetings.isEmpty()) Description(strings.getString(R.string.no_class_sessions))
         entry.meetings.forEach { meeting ->
-            val day = meeting.day.takeIf { it in 1..7 }?.let { strings.weekday(it) }.orEmpty()
-            val weeks = meeting.weeks.takeIf(String::isNotBlank)?.let { strings.getString(R.string.labeled_weeks, it) }.orEmpty()
+            val day = if (meeting.day in 1..7) strings.weekday(meeting.day) else strings.getString(R.string.unscheduled)
+            val weeks = formatWeekRanges(meeting.weeks).takeIf(String::isNotBlank)
+                ?.let { strings.getString(R.string.labeled_weeks, it) }.orEmpty()
             Description(listOf(day, strings.periodLabel(meeting), meeting.place, weeks)
                 .filter(String::isNotBlank).joinToString(" · "))
             if (meeting.day != 0 && table != null) {
@@ -398,18 +409,53 @@ internal fun CourseDetail(
             }
         }
     }
-    Group(strings.getString(R.string.study)) {
-        ArrowPreference(title = strings.getString(R.string.add_task), onClick = addTask)
-        ArrowPreference(title = strings.getString(R.string.add_exam), onClick = addExam)
+    val supplies = entry.itemsToBring()
+    if (supplies.isNotEmpty()) Group(strings.getString(R.string.items)) {
+        Description(supplies.joinToString(strings.listSeparator()))
     }
-    Group(strings.getString(R.string.personal_details)) {
-        val personal = entry.personal
-        val personalFields = listOf(strings.getString(R.string.textbooks) to personal?.textbooks, strings.getString(R.string.personal_notes) to personal?.notes)
-        personalFields.forEach { (title, value) -> Description("$title · ${value.orEmpty().ifBlank { strings.getString(R.string.empty_value) }}") }
+    val sourceNotes = course.sourceNotes.trim()
+    val fields = courseFields(table, entry)
+    fields.forEach { item ->
+        val values = item.values.map(String::trim).filter(String::isNotBlank)
+        val schoolNotes = item.field.id == SchoolNotesField
+        if (values.isNotEmpty() || schoolNotes && sourceNotes.isNotBlank()) {
+            Group(item.field.displayName(strings)) {
+                val display = values.joinToString("\n")
+                if (schoolNotes && sourceNotes.isNotBlank()) {
+                    if (!item.fromSchool && display.isNotBlank() && display != sourceNotes) {
+                        Description(display)
+                        Description("${strings.getString(R.string.original_school_notes)}\n$sourceNotes")
+                    } else Description(sourceNotes)
+                } else Description(display)
+            }
+        }
     }
-    val fields = courseFields(table, entry).filter { it.values.isNotEmpty() }
-    if (fields.isNotEmpty()) Group(strings.getString(R.string.course_field_settings)) {
-        fields.forEach { item -> Description(strings.getString(R.string.course_field_summary_line, item.field.displayName(strings), item.values.joinToString(strings.listSeparator()))) }
+    if (fields.none { it.field.id == SchoolNotesField } && sourceNotes.isNotBlank()) Group(strings.getString(R.string.school_notes)) {
+        Description(sourceNotes)
+    }
+    val imported = entry.effectiveExamInfo()
+    val courseExams = study.exams.filter { it.courseId == course.id }
+    Group(strings.getString(R.string.linked_tasks)) {
+        study.tasks.filter { it.courseId == course.id }.byDeadline().forEach { task ->
+            val details = listOf(task.caption(strings), task.notes).filter(String::isNotBlank)
+            ArrowPreference(title = task.title, summary = details.joinToString("\n"), onClick = { openTask(task.id) })
+        }
+        ArrowPreference(title = strings.getString(R.string.add_task), onClick = { openTask(0) })
+    }
+    Group(strings.getString(R.string.rules_exams)) {
+        if (courseExams.none { it.type == ExamType.Final.name }) {
+            val details = listOf(R.string.final_exam_time to imported.examTime, R.string.exam_location to imported.examPlace)
+                .filter { (_, value) -> value.isNotBlank() }
+            if (details.isNotEmpty()) Description(details.joinToString("\n") { (label, value) ->
+                strings.getString(R.string.course_field_summary_line, strings.getString(label), value)
+            })
+        }
+        courseExams.sortedBy(Exam::date).forEach { exam ->
+            val details = listOf(exam.caption(), exam.notes).filter(String::isNotBlank)
+            ArrowPreference(title = exam.localizedTitle(strings), summary = details.joinToString("\n"),
+                onClick = { openExam(exam.id) })
+        }
+        ArrowPreference(title = strings.getString(R.string.add_exam), onClick = { openExam(0) })
     }
     PageAction(strings.getString(R.string.delete_course), MiuixIcons.Glass.Delete) { confirming = true }
     ConfirmDialog(confirming, strings.getString(R.string.delete_course_title), strings.getString(R.string.delete_course_summary), { confirming = false }, confirm = delete)

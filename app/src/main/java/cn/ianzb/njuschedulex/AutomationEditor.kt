@@ -1,8 +1,10 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -21,42 +23,53 @@ import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.basic.SmallTitle
 
 internal enum class RulePreset(val titleRes: Int, val kind: RuleKind, val trigger: RuleTrigger) {
     Wake(R.string.first_class_alarm, RuleKind.Alarm, RuleTrigger.FirstClass),
-    Morning(R.string.morning_alarm, RuleKind.Alarm, RuleTrigger.FirstMorning),
-    Afternoon(R.string.afternoon_alarm, RuleKind.Alarm, RuleTrigger.FirstAfternoon),
     Live(R.string.live_notification, RuleKind.Live, RuleTrigger.AllClasses),
     Quiet(R.string.class_quiet_rules, RuleKind.Quiet, RuleTrigger.AllClasses),
-    Summary(R.string.course_field_summary, RuleKind.Summary, RuleTrigger.AtTime),
     Custom(R.string.custom_rule, RuleKind.Reminder, RuleTrigger.AllClasses);
 
     fun newRule(tableId: Long): CourseRule = CourseRule(tableId = tableId, courseId = null, kind = kind.name,
-        prepMinutes = if (this == Afternoon) 15 else 40, walkMinutes = if (this == Afternoon) 5 else 15,
-        bufferMinutes = 5, automation = AutomationOptions(trigger = trigger,
-            timing = if (this == Quiet) ClassTiming.AtStart else ClassTiming.BeforeStart,
-            clock = if (this == Summary) LocalTime.of(7, 0) else null,
-            summaryFields = if (this == Summary) setOf("preset:$SuppliesField") else emptySet()).encode())
+        prepMinutes = 60, walkMinutes = 0,
+        bufferMinutes = 0, automation = AutomationOptions(trigger = trigger,
+            timing = if (this == Quiet) ClassTiming.AtStart else ClassTiming.BeforeStart).encode())
 }
 
 @Composable
 internal fun RuleEditor(
     table: Timetable, entries: List<CourseEntry>, scheduleChanges: List<ScheduleChange>,
-    original: CourseRule?, preset: RulePreset,
+    study: StudySnapshot,
+    original: CourseRule?, preset: RulePreset, islandPresets: Map<LivePhase, LiveText>,
     onTemplate: (LivePhase, LiveText) -> Unit,
     takeTemplateResult: () -> Pair<LivePhase, LiveText>?, templateResultAvailable: Boolean,
     onSave: suspend (CourseRule) -> Unit, onDelete: suspend (CourseRule) -> Unit,
 ) = PageList {
     val strings = LocalResources.current
-    val initial = original ?: preset.newRule(table.id)
+    val fields = remember(table, entries, strings) { summaryFieldChoices(table, entries, strings) }
+    val prefix = strings.getString(R.string.summary_token_prefix)
+    val initial = remember(original, preset, table.id, fields, prefix) {
+        val rule = original ?: preset.newRule(table.id)
+        if (rule.action != RuleKind.Summary) rule else {
+            val options = rule.options
+            val tokens = options.summaryFields.map { key ->
+                val field = fields.firstOrNull { it.key == key } ?: fields.firstOrNull { it.selected(setOf(key)) }
+                    ?: SummaryField(key, key.substringAfter(':'), SummaryFieldGroup.Course)
+                field.copy(key = key).notificationToken(prefix)
+            }.distinct()
+            rule.copy(kind = RuleKind.Reminder.name, message = tokens.joinToString("\n"),
+                automation = options.copy(summaryFields = emptySet()).encode())
+        }
+    }
     var name by rememberSaveable { mutableStateOf(initial.name) }
     var courseId by rememberSaveable { mutableStateOf(initial.courseId) }
     var kind by rememberSaveable { mutableStateOf(initial.action) }
-    var lead by rememberSaveable { mutableIntStateOf(initial.leadMinutes) }
-    var prepare by rememberSaveable { mutableIntStateOf(initial.prepMinutes) }
-    var walk by rememberSaveable { mutableIntStateOf(initial.walkMinutes) }
-    var buffer by rememberSaveable { mutableIntStateOf(initial.bufferMinutes) }
-    var message by rememberSaveable { mutableStateOf(initial.message) }
+    val initialOffset = initial.minutesBefore()
+    var offset by rememberSaveable { mutableIntStateOf(initialOffset) }
+    val messageState = rememberTextFieldState(initialText = initial.message.takeUnless { initial.action == RuleKind.Checklist }.orEmpty())
+    val message = messageState.text.toString()
+    var checklistItems by rememberSaveable { mutableStateOf(initial.message.takeIf { initial.action == RuleKind.Checklist }.orEmpty()) }
     var enabled by rememberSaveable { mutableStateOf(initial.enabled) }
     var encoded by rememberSaveable { mutableStateOf(initial.automation) }
     val options = remember(encoded) { AutomationOptions.decode(encoded) }
@@ -71,9 +84,13 @@ internal fun RuleEditor(
     val scope = rememberCoroutineScope()
     val backdrop = LocalScheduleBackdrop.current
     val choiceIds = listOf(null) + entries.map { it.course.id }
-    val candidate = initial.copy(name = name.trim(), courseId = courseId.takeUnless { options.trigger.usesClock && kind != RuleKind.Summary }, kind = kind.name,
-        leadMinutes = lead, prepMinutes = prepare, walkMinutes = walk, bufferMinutes = buffer,
-        message = message.trim(), enabled = enabled, automation = encoded)
+    val activeMessage = if (kind == RuleKind.Checklist) checklistItems else message
+    val candidate = initial.copy(name = name.trim(), courseId = courseId, kind = kind.name,
+        leadMinutes = if (kind == RuleKind.Alarm) initial.leadMinutes else offset,
+        prepMinutes = if (kind == RuleKind.Alarm) offset else initial.prepMinutes,
+        walkMinutes = if (kind == RuleKind.Alarm) 0 else initial.walkMinutes,
+        bufferMinutes = if (kind == RuleKind.Alarm) 0 else initial.bufferMinutes,
+        message = activeMessage.trim(), enabled = enabled, automation = encoded)
 
     fun commit(problem: String, operation: suspend () -> Unit) {
         if (saving) return
@@ -93,20 +110,17 @@ internal fun RuleEditor(
     }
 
     Group(strings.getString(R.string.rule_trigger_conditions)) {
-        val triggers = RuleTrigger.entries.filter { kind != RuleKind.Summary || it.usesClock }
+        val triggers = RuleTrigger.entries
         GlassDropdownPreference(title = strings.getString(R.string.rule_trigger), items = triggers.map { strings.getString(it.labelRes) },
             selectedIndex = triggers.indexOf(options.trigger).coerceAtLeast(0), onSelectedIndexChange = {
                 val trigger = triggers[it]
-                if (trigger.usesClock && kind !in listOf(RuleKind.Reminder, RuleKind.Alarm, RuleKind.Summary)) kind = RuleKind.Reminder
                 change(options.copy(trigger = trigger, useFixedAlarmTime = options.useFixedAlarmTime && trigger.selectsOneClass,
                     clock = options.clock ?: if (trigger.usesClock) LocalTime.of(8, 0) else null))
             }, backdrop = backdrop)
-        if (!options.trigger.usesClock || kind == RuleKind.Summary) {
-            GlassDropdownPreference(title = strings.getString(R.string.filter_course), items = listOf(strings.getString(R.string.all_courses)) + entries.map { it.course.name },
-                selectedIndex = choiceIds.indexOf(courseId).coerceAtLeast(0), onSelectedIndexChange = { courseId = choiceIds[it] },
-                backdrop = backdrop)
-        }
-        if (options.trigger == RuleTrigger.FirstMorning || options.trigger == RuleTrigger.FirstAfternoon) {
+        GlassDropdownPreference(title = strings.getString(R.string.filter_course), items = listOf(strings.getString(R.string.all_courses)) + entries.map { it.course.name },
+            selectedIndex = choiceIds.indexOf(courseId).coerceAtLeast(0), onSelectedIndexChange = { courseId = choiceIds[it] },
+            backdrop = backdrop)
+        ExpandableContent(options.trigger == RuleTrigger.FirstMorning || options.trigger == RuleTrigger.FirstAfternoon) {
             TimePreference(strings.getString(R.string.afternoon_cutoff), options.afternoon) { change(options.copy(afternoon = it)) }
         }
         val weekdays = strings.weekdays()
@@ -115,114 +129,94 @@ internal fun RuleEditor(
     ExpandablePreference(strings.getString(R.string.more_conditions), advanced, { advanced = !advanced },
         modifier = Modifier.padding(horizontal = SchedulePageMargin).padding(bottom = ControlSpacing)) {
         MultiChoicePreference(strings.getString(R.string.teaching_weeks), (1..table.totalWeeks).map { strings.getString(R.string.week_number, it) }, options.weeks, strings.getString(R.string.any)) { change(options.copy(weeks = it)) }
-        if (!options.trigger.usesClock || kind == RuleKind.Summary) MultiChoicePreference(strings.getString(R.string.start_period), table.periodTimes().indices.map { strings.getString(R.string.period_number, it + 1) },
+        MultiChoicePreference(strings.getString(R.string.start_period), table.periodTimes().indices.map { strings.getString(R.string.period_number, it + 1) },
             options.periods, strings.getString(R.string.any)) { change(options.copy(periods = it)) }
         SwitchPreference(checked = !options.ignoreHolidays, onCheckedChange = { change(options.copy(ignoreHolidays = !it)) },
             title = strings.getString(R.string.follow_holidays_makeup), summary = strings.getString(R.string.follow_holidays_makeup_summary))
     }
 
     Group(strings.getString(R.string.rule_actions)) {
-        val actions = RuleKind.entries.filter { it != RuleKind.Live &&
-            (!options.trigger.usesClock || it in listOf(RuleKind.Alarm, RuleKind.Reminder, RuleKind.Summary)) }
-        val selectedAction = if (kind == RuleKind.Live) RuleKind.Reminder else kind
+        val actions = RuleKind.entries.filter { it !in listOf(RuleKind.Live, RuleKind.Summary, RuleKind.DoNotDisturb) }
+        val selectedAction = when (kind) {
+            RuleKind.Live -> RuleKind.Reminder
+            RuleKind.DoNotDisturb -> RuleKind.Quiet
+            else -> kind
+        }
         GlassDropdownPreference(title = strings.getString(R.string.rule_action), items = actions.map { if (it == RuleKind.Reminder) strings.getString(R.string.notification) else strings.getString(it.labelRes) },
             selectedIndex = actions.indexOf(selectedAction).coerceAtLeast(0), onSelectedIndexChange = { index ->
                 val action = actions[index]
                 if (action != selectedAction) kind = action
-                val timing = when (kind) {
-                    RuleKind.Quiet, RuleKind.DoNotDisturb -> ClassTiming.AtStart
-                    else -> options.timing
-                }
-                val trigger = if (kind == RuleKind.Summary && !options.trigger.usesClock) RuleTrigger.AtTime else options.trigger
-                change(options.copy(timing = timing, trigger = trigger,
-                    clock = options.clock ?: if (kind == RuleKind.Summary) LocalTime.of(7, 0) else null,
-                    useFixedAlarmTime = kind == RuleKind.Alarm && options.useFixedAlarmTime))
+                change(options.copy(useFixedAlarmTime = kind == RuleKind.Alarm && options.useFixedAlarmTime))
             }, backdrop = backdrop)
-        if (selectedAction == RuleKind.Reminder) {
-            val types = if (options.trigger.usesClock) listOf(RuleKind.Reminder) else listOf(RuleKind.Reminder, RuleKind.Live)
+        ExpandableContent(selectedAction == RuleKind.Reminder) {
+            val types = listOf(RuleKind.Reminder, RuleKind.Live)
             GlassDropdownPreference(title = strings.getString(R.string.notification_type), items = types.map { strings.getString(it.labelRes) },
                 selectedIndex = types.indexOf(kind).coerceAtLeast(0), onSelectedIndexChange = { index ->
                     kind = types[index]
-                    if (kind == RuleKind.Live && options.timing !in listOf(ClassTiming.BeforeStart, ClassTiming.AtStart)) {
-                        change(options.copy(timing = ClassTiming.BeforeStart))
-                    }
                 }, backdrop = backdrop)
         }
-        if (kind == RuleKind.Alarm && options.trigger.selectsOneClass) {
+        ExpandableContent(kind == RuleKind.Alarm && options.trigger.selectsOneClass) {
             SwitchPreference(checked = options.useFixedAlarmTime, title = strings.getString(R.string.use_fixed_alarm_time),
                 summary = strings.getString(R.string.fixed_alarm_summary),
                 onCheckedChange = { change(options.copy(useFixedAlarmTime = it, clock = options.clock ?: LocalTime.of(7, 0))) })
         }
-        if (options.trigger.usesClock || options.useFixedAlarmTime) {
-            TimePreference(if (kind == RuleKind.Alarm) strings.getString(R.string.alarm_time) else strings.getString(R.string.notification_time), options.clock) { change(options.copy(clock = it)) }
-        } else {
-            val timings = when (kind) {
-                RuleKind.Live, RuleKind.Quiet, RuleKind.DoNotDisturb -> listOf(ClassTiming.BeforeStart, ClassTiming.AtStart)
-                else -> ClassTiming.entries
-            }
+        val usesFixedTime = options.trigger.usesClock || options.useFixedAlarmTime
+        ExpandableContent(usesFixedTime) {
+            TimePreference(if (kind == RuleKind.Alarm) strings.getString(R.string.alarm_time) else strings.getString(R.string.automation_execution_time),
+                options.clock) { change(options.copy(clock = it)) }
+            if (kind == RuleKind.Live) Description(strings.getString(R.string.clock_live_explanation))
+        }
+        ExpandableContent(!usesFixedTime) {
+            val timings = ClassTiming.entries
             GlassDropdownPreference(title = strings.getString(R.string.action_timing), items = timings.map { strings.getString(it.labelRes) },
                 selectedIndex = timings.indexOf(options.timing).coerceAtLeast(0),
                 onSelectedIndexChange = { change(options.copy(timing = timings[it])) }, backdrop = backdrop)
-            if (options.timing in listOf(ClassTiming.BeforeStart, ClassTiming.BeforeEnd, ClassTiming.AfterEnd)) {
-                if (kind == RuleKind.Alarm) {
-                    NumberPreference(strings.getString(R.string.prep_time), prepare, 0..1440, label = { strings.getString(R.string.minute_count, it) }) { prepare = it }
-                    NumberPreference(strings.getString(R.string.travel_time), walk, 0..1440, label = { strings.getString(R.string.minute_count, it) }) { walk = it }
-                    NumberPreference(strings.getString(R.string.buffer_time), buffer, 0..1440, label = { strings.getString(R.string.minute_count, it) }) { buffer = it }
-                    Description(strings.getString(R.string.total_minutes, candidate.minutesBefore()))
-                } else NumberPreference(if (options.timing == ClassTiming.AfterEnd) strings.getString(R.string.minutes_after) else strings.getString(R.string.minutes_before),
-                    lead, 0..1440, label = { strings.getString(R.string.minute_count, it) }) { lead = it }
+            ExpandableContent(options.timing in listOf(ClassTiming.BeforeStart, ClassTiming.BeforeEnd, ClassTiming.AfterEnd)) {
+                val label = if (options.timing == ClassTiming.AfterEnd) R.string.minutes_after else R.string.minutes_before
+                NumberPreference(strings.getString(label), offset, 0..1440,
+                    label = { strings.getString(R.string.minute_count, it) }) { offset = it }
             }
         }
-        if (kind == RuleKind.Checklist) ItemsPreference(strings.getString(R.string.items), message,
-            entries.flatMap { itemNames(it.personal?.supplies.orEmpty()) }) { message = it }
-        if (kind in listOf(RuleKind.Alarm, RuleKind.Reminder)) FormFields { Input(strings.getString(R.string.optional_notification_text), message) { message = it } }
-        if (kind.controlsQuiet) {
+        ExpandableContent(kind == RuleKind.Checklist) {
+            ItemsPreference(strings.getString(R.string.items), checklistItems) { checklistItems = it }
+        }
+        ExpandableContent(kind == RuleKind.Alarm || kind == RuleKind.Reminder) {
+            FormFields { TemplateInput(strings.getString(R.string.optional_notification_text), messageState, maxLength = null) }
+            if (kind == RuleKind.Reminder) {
+                SummaryTokenPicker(fields) { messageState.insertTemplateToken(it, maxLength = Int.MAX_VALUE) }
+                ExpandableContent(message.summaryTokenKeys().isNotEmpty()) {
+                    NotificationSummaryScope(options, ::change)
+                }
+            }
+        }
+        ExpandableContent(kind.controlsQuiet) {
             Description(strings.getString(R.string.quiet_mode_effects))
         }
     }
-    if (kind == RuleKind.Summary) {
-        Group(strings.getString(R.string.summary_scope_fields)) {
-            GlassDropdownPreference(title = strings.getString(R.string.class_date_range), items = SummaryRange.entries.map { strings.getString(it.labelRes) },
-                selectedIndex = options.summaryRange.ordinal,
-                onSelectedIndexChange = { change(options.copy(summaryRange = SummaryRange.entries[it])) }, backdrop = backdrop)
-            if (options.summaryRange == SummaryRange.NextDays) {
-                NumberPreference(strings.getString(R.string.summary_days), options.summaryDays, 1..14, label = { strings.getQuantityString(R.plurals.day_count, it, it) }) {
-                    change(options.copy(summaryDays = it))
-                }
+    ExpandableContent(kind.controlsQuiet) {
+        Group(strings.getString(R.string.end_class_quiet)) {
+            if (options.trigger.usesClock && options.quietEnd.needsClass) {
+                Description(strings.getString(R.string.clock_quiet_explanation))
             }
-            val choices = remember(table, entries, strings) { summaryFieldChoices(table, entries, strings) }
-            if (choices.isEmpty()) Description(strings.getString(R.string.summary_no_fields))
-            else MultiChoicePreference(strings.getString(R.string.summary_fields), choices.map(SummaryField::name), choices.indices
-                .filter { choices[it].key in options.summaryFields }.map { it + 1 }.toSet(), strings.getString(R.string.select_course_fields)) { selected ->
-                change(options.copy(summaryFields = selected.mapTo(mutableSetOf()) { choices[it - 1].key }))
-            }
-            Description(strings.getString(R.string.summary_deduplicate))
-        }
-    }
-    if (kind.controlsQuiet) {
-        Group(if (kind == RuleKind.Quiet) strings.getString(R.string.end_silent_mode) else strings.getString(R.string.end_dnd)) {
             GlassDropdownPreference(title = strings.getString(R.string.quiet_end_trigger), items = QuietEnd.entries.map { strings.getString(it.labelRes) },
                 selectedIndex = options.quietEnd.ordinal, onSelectedIndexChange = {
                     val end = QuietEnd.entries[it]
                     change(options.copy(quietEnd = end,
                         quietEndClock = options.quietEndClock ?: if (end == QuietEnd.AtTime) LocalTime.of(18, 0) else null))
                 }, backdrop = backdrop)
-            when (options.quietEnd) {
-                QuietEnd.AtEnd -> Unit
-                QuietEnd.BeforeEnd, QuietEnd.AfterEnd, QuietEnd.AfterActivation -> {
-                    val title = when (options.quietEnd) {
-                        QuietEnd.BeforeEnd -> strings.getString(R.string.minutes_before_end)
-                        QuietEnd.AfterEnd -> strings.getString(R.string.minutes_after_end)
-                        else -> strings.getString(R.string.duration)
-                    }
-                    NumberPreference(title, options.quietEndMinutes, 1..1440, label = { strings.getString(R.string.minute_count, it) }) {
-                        change(options.copy(quietEndMinutes = it))
-                    }
+            ExpandableContent(options.quietEnd in listOf(QuietEnd.BeforeEnd, QuietEnd.AfterEnd, QuietEnd.AfterActivation)) {
+                val title = when (options.quietEnd) {
+                    QuietEnd.BeforeEnd -> strings.getString(R.string.minutes_before)
+                    QuietEnd.AfterEnd -> strings.getString(R.string.minutes_after)
+                    else -> strings.getString(R.string.duration)
                 }
-                QuietEnd.AtTime -> {
-                    TimePreference(strings.getString(R.string.quiet_end_time), options.quietEndClock) { change(options.copy(quietEndClock = it)) }
-                    Description(strings.getString(R.string.quiet_end_after_start))
+                NumberPreference(title, options.quietEndMinutes, 1..1440, label = { strings.getString(R.string.minute_count, it) }) {
+                    change(options.copy(quietEndMinutes = it))
                 }
+            }
+            ExpandableContent(options.quietEnd == QuietEnd.AtTime) {
+                TimePreference(strings.getString(R.string.quiet_end_time), options.quietEndClock) { change(options.copy(quietEndClock = it)) }
+                if (!options.trigger.usesClock) Description(strings.getString(R.string.quiet_end_after_start))
             }
         }
     }
@@ -231,12 +225,17 @@ internal fun RuleEditor(
             change(options.copy(liveTexts = options.liveTexts + (phase to value)))
         }
     }
-    if (kind == RuleKind.Live) LiveOptions(options, onTemplate, ::change)
+    ExpandableContent(kind == RuleKind.Live) {
+        LiveOptions(options, islandPresets, onTemplate, ::change)
+        if ((islandPresets + options.liveTexts).values.any { text -> text.templateTexts().any { it.summaryTokenKeys().isNotEmpty() } }) {
+            Group(strings.getString(R.string.summary_scope_fields)) { NotificationSummaryScope(options, ::change) }
+        }
+    }
 
     val now = Instant.now()
-    val preview = remember(candidate, table, entries, scheduleChanges, strings) {
+    val preview = remember(candidate, table, entries, scheduleChanges, study, strings, islandPresets) {
         if (!candidate.isValid()) null else buildEvents(
-            RuleSnapshot(table, entries, listOf(candidate.copy(enabled = true)), scheduleChanges),
+            RuleSnapshot(table, entries, listOf(candidate.copy(enabled = true)), scheduleChanges, study, islandPresets),
             now, now.plus(380, ChronoUnit.DAYS), ZoneId.systemDefault(), strings,
         ).firstOrNull()
     }
@@ -263,11 +262,11 @@ internal fun RuleEditor(
             else {
                 kind = draft.action
                 courseId = draft.courseId
-                lead = draft.leadMinutes
-                prepare = draft.prepMinutes
-                walk = draft.walkMinutes
-                buffer = draft.bufferMinutes
-                message = draft.message
+                offset = draft.minutesBefore()
+                if (draft.action == RuleKind.Checklist) checklistItems = draft.message else messageState.edit {
+                    replace(0, length, draft.message)
+                    selection = TextRange(length)
+                }
                 encoded = draft.automation
                 error = ""
             }
@@ -275,14 +274,10 @@ internal fun RuleEditor(
     }
 
     val dirty = name != initial.name || courseId != initial.courseId || kind.name != initial.kind ||
-        lead != initial.leadMinutes || prepare != initial.prepMinutes || walk != initial.walkMinutes ||
-        buffer != initial.bufferMinutes || message != initial.message || enabled != initial.enabled || encoded != initial.automation
+        offset != initialOffset || activeMessage != initial.message || enabled != initial.enabled || encoded != initial.automation
     RegisterEditorActions(dirty = dirty || sentence.isNotBlank(), busy = saving,
-        canSave = dirty || (original == null && preset != RulePreset.Custom)) {
-        if (kind == RuleKind.Summary && options.summaryFields.none { key ->
-            summaryFieldChoices(table, entries).any { it.key == key }
-        }) error = strings.getString(R.string.select_summary_field)
-        else if (!candidate.isValid()) error = strings.getString(R.string.invalid_rule_time)
+        canSave = dirty || original?.action == RuleKind.Summary || (original == null && preset != RulePreset.Custom)) {
+        if (!candidate.isValid()) error = strings.getString(R.string.invalid_rule_time)
         else commit(strings.getString(R.string.save_rule_failed)) { onSave(candidate) }
     }
     if (original != null) PageAction(strings.getString(R.string.delete_rule), MiuixIcons.Glass.Delete, enabled = !saving) { confirming = true }
@@ -293,8 +288,38 @@ internal fun RuleEditor(
 }
 
 @Composable
+private fun NotificationSummaryScope(options: AutomationOptions, change: (AutomationOptions) -> Unit) {
+    val strings = LocalResources.current
+    GlassDropdownPreference(title = strings.getString(R.string.class_date_range),
+        items = SummaryRange.entries.map { strings.getString(it.labelRes) }, selectedIndex = options.summaryRange.ordinal,
+        onSelectedIndexChange = { change(options.copy(summaryRange = SummaryRange.entries[it])) },
+        backdrop = LocalScheduleBackdrop.current)
+    ExpandableContent(options.summaryRange == SummaryRange.NextDays) {
+        NumberPreference(strings.getString(R.string.summary_days), options.summaryDays, 1..14,
+            label = { strings.getQuantityString(R.plurals.day_count, it, it) }) {
+            change(options.copy(summaryDays = it))
+        }
+    }
+}
+
+@Composable
+internal fun SummaryTokenPicker(fields: List<SummaryField>, enabled: Boolean = true, insert: (String) -> Unit) {
+    val strings = LocalResources.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    ArrowPreference(title = strings.getString(R.string.insert_summary_field), enabled = enabled, onClick = { open = true })
+    RetainedDialog(fields.takeIf { open }) { choices, show, finish ->
+        ChoiceDialog(strings.getString(R.string.insert_summary_field), choices.map {
+            listOf(it.name, strings.getString(it.group.label)).joinToString(" · ")
+        }, { open = false }, show, finish) { index ->
+            insert(choices[index].notificationToken(strings.getString(R.string.summary_token_prefix)))
+        }
+    }
+}
+
+@Composable
 internal fun MultiChoicePreference(
-    title: String, values: List<String>, selected: Set<Int>, emptyLabel: String, onSave: (Set<Int>) -> Unit,
+    title: String, values: List<String>, selected: Set<Int>, emptyLabel: String,
+    groupHeadings: Map<Int, String> = emptyMap(), maxSelected: Int = Int.MAX_VALUE, onSave: (Set<Int>) -> Unit,
 ) {
     val strings = LocalResources.current
     var open by rememberSaveable { mutableStateOf(false) }
@@ -310,7 +335,9 @@ internal fun MultiChoicePreference(
             DialogScrollColumn(Modifier.heightIn(max = 180.dp)) {
                 values.forEachIndexed { index, label ->
                     val number = index + 1
-                    CheckboxPreference(title = label, checked = number in draft, onCheckedChange = {
+                    groupHeadings[index]?.let { SmallTitle(it) }
+                    CheckboxPreference(title = label, checked = number in draft,
+                        enabled = number in draft || draft.size < maxSelected, onCheckedChange = {
                         draft = ArrayList(if (it) draft + number else draft - number)
                     })
                 }
@@ -324,14 +351,14 @@ internal fun MultiChoicePreference(
 }
 
 @Composable
-private fun LiveOptions(options: AutomationOptions, onTemplate: (LivePhase, LiveText) -> Unit, change: (AutomationOptions) -> Unit) {
+private fun LiveOptions(options: AutomationOptions, islandPresets: Map<LivePhase, LiveText>, onTemplate: (LivePhase, LiveText) -> Unit, change: (AutomationOptions) -> Unit) {
     val strings = LocalResources.current
     var phase by rememberSaveable { mutableStateOf(LivePhase.Before) }
     val backdrop = LocalScheduleBackdrop.current
     Group(strings.getString(R.string.live_notification_templates)) {
         GlassDropdownPreference(title = strings.getString(R.string.template_phase), items = LivePhase.entries.map { strings.getString(it.labelRes) },
             selectedIndex = phase.ordinal, onSelectedIndexChange = { phase = LivePhase.entries[it] }, backdrop = backdrop)
-        ArrowPreference(title = strings.getString(R.string.edit_phase_template, strings.getString(phase.labelRes)), summary = strings.getString(R.string.template_summary), onClick = { onTemplate(phase, options.liveTexts[phase] ?: LiveText()) })
+        ArrowPreference(title = strings.getString(R.string.edit_phase_template, strings.getString(phase.labelRes)), summary = strings.getString(R.string.template_summary), onClick = { onTemplate(phase, options.liveTexts[phase] ?: islandPresets[phase] ?: LiveText()) })
         GlassDropdownPreference(title = strings.getString(R.string.status_bar_end_phase), items = LivePhase.entries.map { strings.getString(it.labelRes) },
             selectedIndex = options.liveChipUntil.ordinal, onSelectedIndexChange = {
                 change(options.copy(liveChipUntil = LivePhase.entries[it]))

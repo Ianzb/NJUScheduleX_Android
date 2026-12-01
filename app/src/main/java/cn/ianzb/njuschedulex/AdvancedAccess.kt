@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import android.content.ComponentName
@@ -45,11 +45,14 @@ private const val DESCRIPTOR = "$APP_PACKAGE.AdvancedAccess"
 private const val BATTERY = IBinder.FIRST_CALL_TRANSACTION
 private const val SET_ALARM = IBinder.FIRST_CALL_TRANSACTION + 1
 private const val DISMISS_ALARM = IBinder.FIRST_CALL_TRANSACTION + 2
+private const val GRANT_CLASS_QUIET = IBinder.FIRST_CALL_TRANSACTION + 3
 private const val DESTROY = 16777115
 internal val managedAlarmLabel = Regex("NJUScheduleX-[a-f0-9]{24}")
 
 private fun batteryCommand(enable: Boolean) =
     listOf("/system/bin/cmd", "deviceidle", "whitelist", (if (enable) "+" else "-") + APP_PACKAGE)
+
+private fun grantClassQuietCommand() = listOf("/system/bin/cmd", "notification", "allow_dnd", APP_PACKAGE, "0")
 
 private fun setAlarmCommand(label: String, hour: Int, minute: Int): List<String> {
     require(managedAlarmLabel.matches(label) && hour in 0..23 && minute in 0..59)
@@ -95,12 +98,13 @@ class ScheduleShizukuService(context: Context) : Binder() {
             android.os.Process.killProcess(android.os.Process.myPid())
             return true
         }
-        if (code !in BATTERY..DISMISS_ALARM) return super.onTransact(code, data, reply, flags)
+        if (code !in BATTERY..GRANT_CLASS_QUIET) return super.onTransact(code, data, reply, flags)
         check(getCallingUid() == clientUid && UserHandle.getUserHandleForUid(clientUid) == UserHandle.getUserHandleForUid(0))
         data.enforceInterface(DESCRIPTOR)
         val command = when (code) {
             BATTERY -> batteryCommand(data.readInt() == 1)
             SET_ALARM -> setAlarmCommand(requireNotNull(data.readString()), data.readInt(), data.readInt())
+            GRANT_CLASS_QUIET -> grantClassQuietCommand()
             else -> dismissAlarmCommand(requireNotNull(data.readString()))
         }
         reply?.writeNoException()
@@ -114,7 +118,7 @@ private val shizukuUse = Mutex()
 private suspend fun Context.callShizuku(code: Int, write: (Parcel) -> Unit): Boolean = shizukuUse.withLock {
     if (!shizukuReady()) return@withLock false
     val args = Shizuku.UserServiceArgs(ComponentName(this, ScheduleShizukuService::class.java))
-        .processNameSuffix("automation_access").daemon(false).version(1)
+        .processNameSuffix("automation_access").daemon(false).version(2)
     val ready = kotlinx.coroutines.CompletableDeferred<IBinder?>()
     val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) { ready.complete(service) }
@@ -153,6 +157,9 @@ private suspend fun Context.runAdvanced(code: Int, command: List<String>, write:
             AdvancedBackend.Shizuku -> callShizuku(code, write)
         }
     }
+
+internal suspend fun Context.grantClassQuietAccess(): Boolean = hasClassQuietAccess() ||
+    (runAdvanced(GRANT_CLASS_QUIET, grantClassQuietCommand()) {} && hasClassQuietAccess())
 
 internal suspend fun Context.setBatteryExemption(enable: Boolean) =
     runAdvanced(BATTERY, batteryCommand(enable)) { it.writeInt(if (enable) 1 else 0) }

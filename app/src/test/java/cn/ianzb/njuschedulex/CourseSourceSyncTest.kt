@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import org.junit.Assert.*
@@ -18,23 +18,24 @@ class CourseSourceSyncTest {
             personal?.copy(courseId = 9))
     }
 
-    @Test fun importWritesSchoolDetailsIntoCourseFieldsAndASeparateBaseline() {
+    @Test fun importKeepsExamInformationSeparateFromAdditionalFields() {
         val entry = saved()
         val fields = courseFields(null, entry).associateBy { it.field.id }
         assertTrue(entry.course.sourceSnapshot.isNotBlank())
-        assertEquals(listOf("2026-12-03T08:00"), fields.getValue(FinalExamField).values)
-        assertEquals(listOf("考场 A"), fields.getValue(ExamPlaceField).values)
+        assertEquals("2026-12-03T08:00", entry.effectiveExamInfo().examTime)
+        assertEquals("考场 A", entry.effectiveExamInfo().examPlace)
         assertEquals(listOf("带证件", "提前十分钟到达"), fields.getValue(SchoolNotesField).values)
-        assertTrue(fields.getValue(ExamPlaceField).fromSchool)
+        assertFalse(FinalExamField in fields)
+        assertFalse(ExamPlaceField in fields)
     }
 
     @Test fun comparesAgainstSchoolBaselineAndLetsUserResolveFieldsIndependently() {
         val entry = saved()
-        val manualValues = decodeFieldValues(entry.personal!!.courseFieldValues).map {
-            if (it.field.id == ExamPlaceField) it.copy(values = listOf("我选的考场"), fromSchool = false) else it
-        }
+        val stored = requireNotNull(entry.personal)
+        val manualValues = decodeFieldValues(stored.courseFieldValues) +
+            CourseFieldValue(CourseField(ExamPlaceField, "考试地点", false), listOf("我选的考场"))
         val edited = entry.copy(course = entry.course.copy(teacher = "我填的教师"),
-            personal = entry.personal.copy(courseFieldValues = encodeFieldValues(manualValues)))
+            personal = stored.copy(courseFieldValues = encodeFieldValues(manualValues)))
         assertTrue(CourseSourceSync(initial, edited).changes.isEmpty())
         val moved = initial.copy(course = initial.course.copy(examPlace = "学校新考场", teacher = "学校新教师"))
         val review = CourseSourceSync(moved, edited)
@@ -46,9 +47,9 @@ class CourseSourceSyncTest {
         assertEquals(listOf("我选的考场"), decodeFieldValues(personal!!.courseFieldValues)
             .single { it.field.id == ExamPlaceField }.values)
         assertTrue(CourseSourceSync(moved, CourseEntry(course, meetings, personal)).changes.isEmpty())
-        val (_, _, replaced) = review.apply(setOf(CourseSyncField.ExamPlace))
-        assertEquals(listOf("学校新考场"), decodeFieldValues(replaced!!.courseFieldValues)
-            .single { it.field.id == ExamPlaceField }.values)
+        val (revisedCourse, revisedMeetings, replaced) = review.apply(setOf(CourseSyncField.ExamPlace))
+        assertEquals("学校新考场", CourseEntry(revisedCourse, revisedMeetings, replaced).effectiveExamInfo().examPlace)
+        assertFalse(decodeFieldValues(replaced!!.courseFieldValues).any { it.field.id == ExamPlaceField })
     }
 
     @Test fun aMovedLessonWithLocalAdjustmentRequiresConfirmationAndIncompleteImportsKeepTheSchedule() {

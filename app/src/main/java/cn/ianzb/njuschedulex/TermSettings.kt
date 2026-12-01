@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import androidx.compose.runtime.*
@@ -25,13 +25,14 @@ private val periodDraftSaver = listSaver<List<PeriodDraft>, String>(
 internal fun TermSettings(table: Timetable, onSave: suspend (Timetable, Timetable, List<PeriodDraft>) -> Unit) = PageList {
     val strings = LocalResources.current
     val originalMonday = rememberSaveable { table.firstMonday }
+    val originalOffset = rememberSaveable { table.firstDayOffset }
     val originalWeeks = rememberSaveable { table.totalWeeks }
     val originalPeriods = rememberSaveable { table.periodTimes().joinToString("\n") }
-    val original = remember(table.id, originalMonday, originalWeeks, originalPeriods) {
-        table.copy(firstMonday = originalMonday, totalWeeks = originalWeeks, periods = originalPeriods)
+    val original = remember(table.id, originalMonday, originalOffset, originalWeeks, originalPeriods) {
+        table.copy(firstMonday = originalMonday, firstDayOffset = originalOffset, totalWeeks = originalWeeks, periods = originalPeriods)
     }
     val originals = remember(original) { original.periodTimes().mapIndexed { index, time -> PeriodDraft(index + 1, time) } }
-    var monday by rememberSaveable { mutableStateOf(original.firstMonday) }
+    var firstDay by rememberSaveable { mutableStateOf(original.firstDay().toString()) }
     var totalWeeks by rememberSaveable { mutableIntStateOf(original.totalWeeks) }
     var draft by rememberSaveable(stateSaver = periodDraftSaver) { mutableStateOf(originals) }
     var editing by rememberSaveable { mutableIntStateOf(-1) }
@@ -47,8 +48,8 @@ internal fun TermSettings(table: Timetable, onSave: suspend (Timetable, Timetabl
             totalWeeks = it
             error = ""
         }
-        FirstWeekPreferences(parseMonday(monday), enabled = !busy, totalWeeks = totalWeeks) {
-            monday = it.toString()
+        FirstWeekPreferences(firstDay.dateOrNull(), enabled = !busy, totalWeeks = totalWeeks, anyDay = true) {
+            firstDay = it.toString()
             error = ""
         }
     }
@@ -72,14 +73,16 @@ internal fun TermSettings(table: Timetable, onSave: suspend (Timetable, Timetabl
         error = ""
     }
 
-    val dirty = monday != original.firstMonday || totalWeeks != original.totalWeeks || draft != originals
+    val dirty = firstDay != original.firstDay().toString() || totalWeeks != original.totalWeeks || draft != originals
     RegisterEditorActions(dirty, busy) {
         if (busy) return@RegisterEditorActions
         busy = true
         error = ""
         scope.launch {
             try {
-                val revised = original.copy(firstMonday = monday, totalWeeks = totalWeeks, periods = draft.joinToString("\n") { it.time })
+                val date = checkNotNull(firstDay.dateOrNull())
+                val revised = original.copy(firstMonday = currentMonday(date).toString(), firstDayOffset = date.dayOfWeek.value - 1,
+                    totalWeeks = totalWeeks, periods = draft.joinToString("\n") { it.time })
                 onSave(original, revised, draft)
             } catch (cancelled: CancellationException) {
                 throw cancelled

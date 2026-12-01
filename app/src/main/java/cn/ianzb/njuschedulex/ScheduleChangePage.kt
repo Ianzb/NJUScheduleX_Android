@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -85,8 +85,8 @@ internal fun ScheduleChangePage(
             Group(strings.getString(R.string.class_session_change)) {
                 SwitchPreference(title = strings.getString(R.string.cancel_class_session), checked = cancelled, onCheckedChange = { cancelled = it })
                 ExpandableContent(!cancelled) {
-                    val termStart = LocalDate.parse(table.firstMonday)
-                    DatePreference(strings.getString(R.string.new_date), date.dateOrNull(), termStart..termStart.plusDays(table.totalWeeks * 7L - 1)) {
+                    val termStart = table.firstDay()
+                    DatePreference(strings.getString(R.string.new_date), date.dateOrNull(), termStart..weekMonday(table, table.totalWeeks + 1).minusDays(1)) {
                         date = it.toString()
                     }
                     val lastPeriod = maxOf(table.periodTimes().size, meeting.end, current?.end ?: 0)
@@ -105,7 +105,7 @@ internal fun ScheduleChangePage(
                 val target = if (cancelled) null else runCatching { LocalDate.parse(date.trim()) }.getOrNull()
                 val startPeriod = if (cancelled) meeting.start else start
                 val endPeriod = if (cancelled) meeting.end else end
-                if (!cancelled && (target == null || academicWeek(table, target) !in 1..table.totalWeeks)) {
+                if (!cancelled && (target == null || target < table.firstDay() || academicWeek(table, target) !in 1..table.totalWeeks)) {
                     error = strings.getString(R.string.select_date_in_term)
                 } else if (startPeriod !in 1..30 ||
                     endPeriod !in startPeriod..30) {

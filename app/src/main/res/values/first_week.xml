@@ -10,4 +10,6 @@
     <string name="next_month">下个月</string>
     <string name="cancel_first_week">取消</string>
     <string name="confirm_first_week">确定</string>
+    <string name="timetable_first_day">课表第一天</string>
+    <string name="timetable_first_day_result">课表从 %1$s 开始</string>
 </resources>

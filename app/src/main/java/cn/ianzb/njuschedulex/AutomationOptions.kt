@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import java.time.LocalDate
@@ -24,7 +24,9 @@ internal enum class SummaryRange(val labelRes: Int) {
 }
 
 internal enum class QuietEnd(val labelRes: Int) {
-    AtEnd(R.string.at_class_end), BeforeEnd(R.string.before_class_ends), AfterEnd(R.string.after_class), AfterActivation(R.string.after_activation), AtTime(R.string.fixed_time_on_class_day)
+    AtEnd(R.string.at_class_end), BeforeEnd(R.string.before_class_ends), AfterEnd(R.string.after_class), AfterActivation(R.string.after_activation), AtTime(R.string.fixed_time_on_class_day);
+
+    val needsClass get() = this == AtEnd || this == BeforeEnd || this == AfterEnd
 }
 
 internal enum class LivePhase(val labelRes: Int, val detailRes: Int) {
@@ -45,10 +47,10 @@ internal enum class IslandField(val label: Int) {
 
 internal data class IslandDetail(val caption: String, val value: String)
 
-internal enum class ExpandedIslandIcon(val label: Int, val drawable: Int?) {
-    None(R.string.week_field_none, null),
-    Course(R.string.island_icon_course, R.drawable.ic_class_notification),
-    App(R.string.island_icon_app, R.drawable.ic_schedule),
+internal enum class ExpandedIslandIcon(val label: Int) {
+    None(R.string.week_field_none),
+    Course(R.string.island_icon_course),
+    App(R.string.island_icon_app),
 }
 
 internal data class LiveText(
@@ -62,10 +64,15 @@ internal data class LiveText(
     val highlightRight: Boolean = true,
     val moreSecondary: List<String> = emptyList(),
     val moreDetails: List<IslandDetail> = emptyList(),
-    val expandedIcon: ExpandedIslandIcon = ExpandedIslandIcon.None,
-    val expandedGlow: Boolean = false,
+    val expandedIcon: ExpandedIslandIcon = ExpandedIslandIcon.Course,
+    val expandedGlow: Boolean = true,
     val expandedGlowArgb: Int? = null,
+    val expandedQuietToggle: Boolean = true,
 ) {
+    fun templateTexts(): List<String> =
+        listOf(title, detail, chip, publicText) + island.values + moreSecondary +
+            moreDetails.flatMap { listOf(it.caption, it.value) }
+
     fun encode(): JSONObject = JSONObject().put("title", title).put("detail", detail)
         .put("chip", chip).put("public", publicText)
         .put("island", JSONObject().apply {
@@ -75,6 +82,7 @@ internal data class LiveText(
         .put("moreDetails", JSONArray(moreDetails.map { JSONObject().put("caption", it.caption).put("value", it.value) }))
         .put("expandedIcon", expandedIcon.name).put("expandedGlow", expandedGlow)
         .put("expandedGlowArgb", expandedGlowArgb ?: JSONObject.NULL)
+        .put("expandedQuietToggle", expandedQuietToggle)
 
     companion object {
         const val MaxExtraSecondary = 4
@@ -94,8 +102,9 @@ internal data class LiveText(
                         IslandDetail(detail.optString("caption"), detail.optString("value"))
                     }
                 }.orEmpty(), ExpandedIslandIcon.entries.firstOrNull { it.name == json.optString("expandedIcon") }
-                    ?: ExpandedIslandIcon.None, json.optBoolean("expandedGlow"),
-                json.optInt("expandedGlowArgb").takeUnless { json.isNull("expandedGlowArgb") })
+                    ?: ExpandedIslandIcon.Course, json.optBoolean("expandedGlow", true),
+                json.optInt("expandedGlowArgb").takeUnless { json.isNull("expandedGlowArgb") },
+                json.optBoolean("expandedQuietToggle", true))
         }
     }
 }
@@ -142,11 +151,7 @@ internal data class AutomationOptions(
         put("chipUntil", liveChipUntil.name)
         put("chipMinutes", liveChipMinutes)
         put("liveUntil", liveUntil.name)
-        put("liveTexts", JSONObject().apply {
-            liveTexts.forEach { (phase, text) ->
-                put(phase.name, text.encode())
-            }
-        })
+        put("liveTexts", liveTexts.encodeLiveTexts())
     }.toString()
 
     fun validFor(kind: RuleKind): Boolean =
@@ -154,12 +159,9 @@ internal data class AutomationOptions(
             liveAfterMinutes in 0..1440 && liveChipMinutes in 0..1440 &&
             (!kind.controlsQuiet || (quietEndMinutes in 1..1440 && (quietEnd != QuietEnd.AtTime || quietEndClock != null))) &&
             ((!trigger.usesClock && !useFixedAlarmTime) || clock != null) &&
-            (!trigger.usesClock || kind in setOf(RuleKind.Alarm, RuleKind.Reminder, RuleKind.Summary)) &&
-            (kind != RuleKind.Summary || (trigger.usesClock && summaryDays in 1..14 &&
+            (kind != RuleKind.Summary || (summaryDays in 1..14 &&
                 summaryFields.size in 1..50 && summaryFields.all { it.length in 1..80 })) &&
             (!useFixedAlarmTime || (kind == RuleKind.Alarm && trigger.selectsOneClass)) &&
-            (kind !in setOf(RuleKind.Live, RuleKind.Quiet, RuleKind.DoNotDisturb) ||
-                timing in setOf(ClassTiming.BeforeStart, ClassTiming.AtStart)) &&
             liveTexts.values.all {
                 it.moreSecondary.size <= LiveText.MaxExtraSecondary && it.moreDetails.size <= LiveText.MaxExtraDetails &&
                     (listOf(it.title, it.detail, it.chip, it.publicText) + it.island.values + it.moreSecondary +
@@ -172,7 +174,6 @@ internal data class AutomationOptions(
             fun numbers(key: String) = json.optJSONArray(key)?.let { array ->
                 (0 until array.length()).map { array.getInt(it) }.toSet()
             }.orEmpty()
-            val texts = json.optJSONObject("liveTexts")
             AutomationOptions(
                 trigger = RuleTrigger.valueOf(json.optString("trigger", RuleTrigger.AllClasses.name)),
                 timing = ClassTiming.valueOf(json.optString("timing", ClassTiming.BeforeStart.name)),
@@ -192,15 +193,20 @@ internal data class AutomationOptions(
                 liveChipUntil = LivePhase.valueOf(json.optString("chipUntil", LivePhase.After.name)),
                 liveChipMinutes = json.optInt("chipMinutes", 5),
                 liveUntil = LivePhase.valueOf(json.optString("liveUntil", LivePhase.After.name)),
-                liveTexts = LivePhase.entries.mapNotNull { phase ->
-                    texts?.optJSONObject(phase.name)?.let {
-                        phase to LiveText.decode(it)
-                    }
-                }.toMap(),
+                liveTexts = decodeLiveTexts(json.optJSONObject("liveTexts")),
             )
         }
     }
 }
+
+internal fun Map<LivePhase, LiveText>.encodeLiveTexts(): JSONObject = JSONObject().apply {
+    forEach { (phase, text) -> put(phase.name, text.encode()) }
+}
+
+internal fun decodeLiveTexts(json: JSONObject?): Map<LivePhase, LiveText> =
+    LivePhase.entries.mapNotNull { phase ->
+        json?.optJSONObject(phase.name)?.let { phase to LiveText.decode(it) }
+    }.toMap()
 
 internal data class CalendarDay(
     val date: LocalDate,

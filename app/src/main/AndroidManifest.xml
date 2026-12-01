@@ -7,6 +7,7 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -14,7 +15,7 @@
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
     <application android:name=".ScheduleApplication" android:label="NJUScheduleX" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"
-        android:enableOnBackInvokedCallback="true" android:usesCleartextTraffic="false" android:theme="@style/ScheduleTheme" android:icon="@drawable/ic_schedule">
+        android:enableOnBackInvokedCallback="true" android:usesCleartextTraffic="false" android:theme="@style/ScheduleTheme" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
         <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku"
             android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">

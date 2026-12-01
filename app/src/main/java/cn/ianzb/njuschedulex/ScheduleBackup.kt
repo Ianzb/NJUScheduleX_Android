@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -46,7 +46,9 @@ internal data class AppOptions(
     val liveNotificationStyle: LiveNotificationStyle = LiveNotificationStyle.Native,
     val weekDisplay: WeekDisplay = WeekDisplay(),
     val classAlarmMode: ClassAlarmMode = ClassAlarmMode.InApp,
+    val classQuietControl: ClassQuietControl = ClassQuietControl.Silent,
     val widgetFontSize: Int = DefaultWidgetFontSize,
+    val islandPresets: Map<LivePhase, LiveText> = emptyMap(),
 ) {
     fun save(prefs: SharedPreferences) = prefs.edit {
         putInt("startup", startup)
@@ -58,14 +60,16 @@ internal data class AppOptions(
         putBoolean("autoUpdate", autoUpdate)
         putString("language", language)
         putString("liveNotificationStyle", liveNotificationStyle.name)
+        putString("islandPresets", islandPresets.encodeLiveTexts().toString())
         putString("weekDisplay", weekDisplay.encode().toString())
         putString("classAlarmMode", classAlarmMode.name)
+        putString(ClassQuietControl.KEY, classQuietControl.name)
         putInt("widgetFontSize", widgetFontSize)
     }
 
     companion object {
         fun read(prefs: SharedPreferences) = AppOptions(
-            startup = prefs.getInt("startup", 0).coerceIn(0, 3),
+            startup = prefs.getInt("startup", 0).coerceIn(0, 4),
             blur = prefs.getBoolean("blur", true),
             appearance = Appearance.entries.firstOrNull { it.name == prefs.getString("theme", null) }
                 ?: Appearance.System,
@@ -75,7 +79,9 @@ internal data class AppOptions(
             autoUpdate = prefs.getBoolean("autoUpdate", true),
             language = prefs.getString("language", "").orEmpty(),
             liveNotificationStyle = LiveNotificationStyle.read(prefs),
+            islandPresets = readIslandPresets(prefs),
             classAlarmMode = ClassAlarmMode.fromName(prefs.getString("classAlarmMode", null)),
+            classQuietControl = ClassQuietControl.read(prefs),
             widgetFontSize = prefs.getInt("widgetFontSize", DefaultWidgetFontSize).coerceIn(widgetFontSizes),
             weekDisplay = WeekDisplay.decode(prefs.getString("weekDisplay", null)?.let { raw ->
                 runCatching { JSONObject(raw) }.getOrNull()
@@ -83,6 +89,9 @@ internal data class AppOptions(
         )
     }
 }
+
+internal fun readIslandPresets(prefs: SharedPreferences): Map<LivePhase, LiveText> =
+    runCatching { decodeLiveTexts(prefs.getString("islandPresets", null)?.let(::JSONObject)) }.getOrDefault(emptyMap())
 
 internal data class BackupRule(val courseIndex: Int?, val rule: CourseRule)
 internal data class BackupChange(val courseIndex: Int, val meetingIndex: Int, val change: ScheduleChange)
@@ -127,8 +136,10 @@ internal object BackupCodec {
             put("autoUpdate", file.options.autoUpdate)
             put("language", file.options.language)
             put("liveNotificationStyle", file.options.liveNotificationStyle.name)
+            put("islandPresets", file.options.islandPresets.encodeLiveTexts())
             put("weekDisplay", file.options.weekDisplay.encode())
             put("classAlarmMode", file.options.classAlarmMode.name)
+            put(ClassQuietControl.KEY, file.options.classQuietControl.name)
             put("widgetFontSize", file.options.widgetFontSize)
         })
         put("timetables", JSONArray(file.tables.map { item ->
@@ -136,6 +147,8 @@ internal object BackupCodec {
                 put("source", item.table.source)
                 put("term", item.table.term)
                 put("firstMonday", item.table.firstMonday)
+                if (item.table.firstDayOffset != 0) put("firstDayOffset", item.table.firstDayOffset)
+                if (item.table.customName.isNotBlank()) put("customName", item.table.customName)
                 put("periods", item.table.periods)
                 put("totalWeeks", item.table.totalWeeks)
                 if (item.table.courseFields.isNotBlank()) put("courseFields", JSONArray(item.table.courseFields))
@@ -181,7 +194,7 @@ internal object BackupCodec {
         require(version in 1..VERSION) { "此备份版本暂不受支持" }
         val settings = root.getJSONObject("settings")
         val options = AppOptions(
-            startup = settings.integer("startup").also { require(it in 0..3) },
+            startup = settings.integer("startup").also { require(it in 0..4) },
             blur = settings.get("blur") as Boolean,
             appearance = Appearance.valueOf(settings.string("theme")),
             wideRail = settings.get("wideRail") as Boolean,
@@ -190,8 +203,10 @@ internal object BackupCodec {
             autoUpdate = settings.optBoolean("autoUpdate", true),
             language = settings.optString("language").takeIf { it in listOf("zh", "en") }.orEmpty(),
             liveNotificationStyle = LiveNotificationStyle.fromName(settings.optString("liveNotificationStyle")),
+            islandPresets = decodeLiveTexts(settings.optJSONObject("islandPresets")),
             weekDisplay = WeekDisplay.decode(settings.optJSONObject("weekDisplay")),
             classAlarmMode = ClassAlarmMode.fromName(settings.optString("classAlarmMode")),
+            classQuietControl = ClassQuietControl.fromName(settings.optString(ClassQuietControl.KEY)),
             widgetFontSize = settings.optInt("widgetFontSize", DefaultWidgetFontSize).coerceIn(widgetFontSizes),
         )
         val tables = root.getJSONArray("timetables").mapObjects { objectTable ->
@@ -204,6 +219,8 @@ internal object BackupCodec {
                 source = source,
                 term = objectTable.string("term").also { require(it.isNotBlank()) },
                 firstMonday = firstMonday.toString(),
+                firstDayOffset = objectTable.optInt("firstDayOffset").also { require(it in 0..6) },
+                customName = objectTable.optString("customName").trim().also { require(it.length <= 60) },
                 periods = periods,
                 totalWeeks = if (objectTable.has("totalWeeks")) objectTable.integer("totalWeeks").also {
                     require(it in teachingWeeks)

@@ -1,10 +1,13 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.drawable.Icon
 import androidx.core.net.toUri
 import android.os.Build
@@ -14,7 +17,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val CLASS_LIVE = "class_live"
@@ -64,6 +66,7 @@ internal fun RuleEvent.renderLiveText(template: String, now: Instant, zone: Zone
         val token = it.groupValues[1]
         tokens[legacyLiveTokens[token] ?: token] ?: it.value
     }
+        .renderSummaryTokens(summaryValues)
         .trim(' ', '·', '|')
 }
 
@@ -142,8 +145,10 @@ internal data class LiveAppearance(
     val extraSecondary: List<String>,
     val extraDetails: List<IslandDetail>,
     val expandedIcon: ExpandedIslandIcon,
+    val courseAccentArgb: Int,
     val expandedGlow: Boolean,
     val expandedGlowArgb: Int?,
+    val expandedQuietToggle: Boolean,
 ) {
     operator fun get(field: IslandField): String = island.getValue(field)
 }
@@ -185,7 +190,8 @@ internal fun RuleEvent.liveAppearance(now: Instant, zone: ZoneId, strings: Resou
         (listOf(island.getValue(IslandField.SecondaryExtra)) + text.moreSecondary.map(::render)).filter(String::isNotBlank),
         text.moreDetails.map { IslandDetail(render(it.caption), render(it.value)) }
             .filter { it.caption.isNotBlank() || it.value.isNotBlank() },
-        text.expandedIcon, text.expandedGlow, text.expandedGlowArgb)
+        text.expandedIcon, slot.entry.personal?.colorArgb ?: slot.entry.automaticAccentArgb(),
+        text.expandedGlow, text.expandedGlowArgb, text.expandedQuietToggle)
 }
 
 internal fun RuleEvent.liveNotification(
@@ -220,13 +226,14 @@ internal fun RuleEvent.liveNotification(
         .setWhen(chronometer.target.toEpochMilli()).setShowWhen(true).setUsesChronometer(true)
         .setChronometerCountDown(chronometer.countdown)
         .setTimeoutAfter(Duration.between(now, expiry).toMillis().coerceAtLeast(1))
-    toggle?.let(builder::addAction)
+    val quietAction = toggle.takeIf { !showIsland || appearance.expandedQuietToggle }
+    quietAction?.let(builder::addAction)
     if (Build.VERSION.SDK_INT >= 36 && promote) {
         builder.addExtras(Bundle().apply { putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
         if (chip.isNotBlank()) builder.setShortCriticalText(chip.take(7))
     }
     if (showIsland) {
-        builder.addExtras(focusExtras(context, appearance, now, chipEnd, toggle, isTest))
+        builder.addExtras(focusExtras(context, appearance, now, chipEnd, quietAction, isTest))
     }
     return builder.build()
 }
@@ -291,11 +298,12 @@ private fun focusExtras(
         .put("ticker", appearance.publicText).put("tickerPic", ISLAND_ICON)
         .put("aodTitle", appearance.publicText).put("aodPic", ISLAND_ICON)
         .put("baseInfo", base).put("param_island", island)
+    if (action != null) hint.put("actionInfo", JSONObject().put("action", ISLAND_ACTION).put("actionTitle", action.title.toString()))
     if (hint.length() > 1) params.put("hintInfo", hint)
-    val expandedDrawable = appearance.expandedIcon.drawable
-    if (expandedDrawable != null) {
-        params.put("picInfo", image(EXPANDED_ICON))
-        base.put("picFunction", EXPANDED_ICON)
+    when (appearance.expandedIcon) {
+        ExpandedIslandIcon.None -> Unit
+        ExpandedIslandIcon.App -> params.put("picInfo", JSONObject().put("type", 1))
+        ExpandedIslandIcon.Course -> params.put("picInfo", JSONObject().put("type", 2).put("pic", EXPANDED_ICON))
     }
     if (appearance.expandedGlow) {
         params.put("outEffectSrc", "outer_glow")
@@ -303,12 +311,16 @@ private fun focusExtras(
             params.put("outEffectColor", "#%06X".format(java.util.Locale.ROOT, argb and 0xFFFFFF))
         }
     }
-    if (action != null) params.put("actions", JSONArray().put(JSONObject().put("action", ISLAND_ACTION)))
     return Bundle().apply {
         putString("miui.focus.param", JSONObject().put("param_v2", params).toString())
         putBundle("miui.focus.pics", Bundle().apply {
             putParcelable(ISLAND_ICON, Icon.createWithResource(context, R.drawable.ic_class_notification))
-            expandedDrawable?.let { putParcelable(EXPANDED_ICON, Icon.createWithResource(context, it)) }
+            if (appearance.expandedIcon == ExpandedIslandIcon.Course) {
+                val dot = Bitmap.createBitmap(88, 88, Bitmap.Config.ARGB_8888)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = appearance.courseAccentArgb }
+                Canvas(dot).drawCircle(50f, 38f, 16f, paint)
+                putParcelable(EXPANDED_ICON, Icon.createWithBitmap(dot))
+            }
         })
         if (action != null) putBundle("miui.focus.actions", Bundle().apply { putParcelable(ISLAND_ACTION, action) })
     }

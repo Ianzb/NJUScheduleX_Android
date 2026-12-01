@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import java.time.Instant
@@ -50,6 +50,43 @@ class AutomationTimelineTest {
 
     private fun rule(id: Long, kind: RuleKind, options: AutomationOptions, lead: Int = 15) =
         CourseRule(id, table.id, null, kind.name, leadMinutes = lead, automation = options.encode())
+
+    @Test fun timetableCanBeginMidweekWithoutShiftingMeetingWeekdays() {
+        val midweek = table.copy(firstDayOffset = 1)
+        assertEquals(monday.plusDays(1), midweek.firstDay())
+        assertEquals(monday, weekMonday(midweek, 1))
+        assertEquals(listOf("周二课"), visibleSlots(midweek, entries, emptyList(), 1).map { it.entry.course.name })
+        assertEquals(listOf("早课", "上午第二门", "下午课", "周二课"),
+            visibleSlots(midweek, entries, emptyList(), 2).map { it.entry.course.name })
+        val alarm = rule(1, RuleKind.Alarm, AutomationOptions(trigger = RuleTrigger.FirstClass))
+        val events = buildEvents(RuleSnapshot(midweek, entries, listOf(alarm), emptyList()), beforeTerm, end, ZoneOffset.UTC)
+        assertEquals("周二课", events.single().courseName)
+    }
+
+    @Test fun fixedClockRunsChecklistAndQuietAndFindsTheNextClassForLive() {
+        val mondayOptions = AutomationOptions(trigger = RuleTrigger.AtTimeOnClassDay, clock = LocalTime.of(7, 0),
+            days = setOf(1), quietEnd = QuietEnd.AfterActivation, quietEndMinutes = 30)
+        val quiet = rule(1, RuleKind.Quiet, mondayOptions)
+        val checklist = rule(2, RuleKind.Checklist, mondayOptions).copy(message = encodeItems(listOf("水杯")))
+        val live = rule(3, RuleKind.Live, mondayOptions.copy(trigger = RuleTrigger.AtTimeOnFreeDay,
+            days = setOf(7)))
+        val supplies = entries.map { entry -> entry.copy(personal = Personal(entry.course.id, supplies = "课本")) }
+        val events = buildEvents(RuleSnapshot(table, supplies, listOf(quiet, checklist, live), emptyList()),
+            beforeTerm, end, ZoneOffset.UTC)
+        val quietEvent = events.single { it.rule.id == quiet.id }
+        assertEquals(quietEvent.trigger.plusSeconds(1800), quietEvent.quietEnds(ZoneOffset.UTC))
+        assertEquals(listOf("水杯", "课本"), events.single { it.rule.id == checklist.id }.packingItems())
+        assertEquals("早课", events.single { it.rule.id == live.id }.courseName)
+    }
+
+    @Test fun courseTriggerCanSummarizeItemsAndRetainsTheSelectedTiming() {
+        val summary = rule(4, RuleKind.Summary, AutomationOptions(trigger = RuleTrigger.FirstClass,
+            timing = ClassTiming.AfterEnd, days = setOf(1), summaryFields = setOf("preset:$SuppliesField")), lead = 10)
+        val supplied = entries.map { it.copy(personal = Personal(it.course.id, supplies = "教材")) }
+        val event = buildEvents(RuleSnapshot(table, supplied, listOf(summary), emptyList()), beforeTerm, end, ZoneOffset.UTC).single()
+        assertEquals(event.ends.plusSeconds(600), event.trigger)
+        assertEquals("物品：教材", event.summary)
+    }
 
     @Test fun firstClassUsesActualOrderAndDoesNotReplaceAFailedFilter() {
         val first = rule(1, RuleKind.Alarm, AutomationOptions(trigger = RuleTrigger.FirstClass))

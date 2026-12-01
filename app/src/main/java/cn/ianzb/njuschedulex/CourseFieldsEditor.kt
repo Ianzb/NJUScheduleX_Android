@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import androidx.compose.ui.platform.LocalResources
@@ -16,20 +16,22 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
-internal fun CourseFieldPresetsPage(table: Timetable, save: suspend (List<CourseField>) -> Unit) = PageList {
+internal fun CourseFieldPresetsPage(table: Timetable, save: suspend (List<CourseField>, String?) -> Unit) = PageList {
     val strings = LocalResources.current
-    val fields = remember(table.courseFields) { decodeCourseFields(table.courseFields) }
+    val fields = remember(table.courseFields) { configuredCourseFields(table.courseFields) }
     var selected by remember { mutableStateOf<CourseField?>(null) }
     var editing by remember { mutableStateOf(false) }
+    var pickingBuiltIn by remember { mutableStateOf(false) }
+    var removal by remember { mutableStateOf<CourseField?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    fun commit(next: List<CourseField>) {
+    fun commit(next: List<CourseField>, eraseFieldId: String? = null) {
         if (busy) return
         busy = true
         error = ""
         scope.launch {
-            try { save(next); editing = false; error = "" }
+            try { save(next, eraseFieldId); editing = false; removal = null; error = "" }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = strings.getString(R.string.save_failed) }
             finally { busy = false }
@@ -39,21 +41,48 @@ internal fun CourseFieldPresetsPage(table: Timetable, save: suspend (List<Course
         selected = null
         editing = true
     }
+    val available = standardTimetableFields.filter { standard -> fields.none { it.id == standard.id } }
+    if (available.isNotEmpty()) PageAction(strings.getString(R.string.enable_builtin_course_field), MiuixIcons.Glass.Add,
+        enabled = !busy && fields.size < 50) { pickingBuiltIn = true }
+    RetainedDialog(available.takeIf { pickingBuiltIn }) { choices, show, finish ->
+        ChoiceDialog(strings.getString(R.string.enable_builtin_course_field), choices.map { it.displayName(strings) },
+            { pickingBuiltIn = false }, show, finish) { index -> commit(fields + choices[index]) }
+    }
     Group(strings.getString(R.string.preset_course_fields)) {
         Description(strings.getString(R.string.preset_fields_explanation))
         if (fields.isEmpty()) Description(strings.getString(R.string.no_preset_course_fields))
         fields.forEach { field ->
             ArrowPreference(title = field.displayName(strings), summary = if (field.list) strings.getString(R.string.multiple_values) else strings.getString(R.string.single_value),
-                enabled = !busy, onClick = { selected = field; editing = true })
+                enabled = !busy, onClick = {
+                    if (field.isStandardTimetableField()) removal = field
+                    else { selected = field; editing = true }
+                })
         }
+        if (!editing && removal == null && error.isNotBlank()) Description(error)
     }
     RetainedDialog(Unit.takeIf { editing }) { _, show, finish ->
         val old = selected
         CourseFieldDialog(old?.let { CourseFieldValue(it) }, fields.filterNot { it.id == old?.id }.flatMap { listOf(it.name, it.displayName(strings)) },
             schemaOnly = true, busy = busy, close = { editing = false; error = "" }, show = show, finish = finish, error = error,
-            remove = old?.let { { commit(fields.filterNot { it.id == old.id }) } },
+            remove = old?.let { { editing = false; removal = old } },
         ) { revised ->
             commit(if (old == null) fields + revised.field else fields.map { if (it.id == old.id) revised.field else it })
+        }
+    }
+    RetainedDialog(removal) { field, show, finish ->
+        GlassDialog(show = show, title = strings.getString(R.string.remove_course_preset_title, field.displayName(strings)),
+            summary = strings.getString(R.string.remove_course_preset_summary), backdrop = LocalScheduleBackdrop.current,
+            onDismissRequest = { if (!busy) removal = null }, onDismissFinished = finish) {
+            if (error.isNotBlank()) FieldError(error)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ControlSpacing)) {
+                DialogAction(strings.getString(R.string.keep_course_field_values), {
+                    commit(fields.filterNot { it.id == field.id })
+                }, Modifier.fillMaxWidth(), GlassDialogButtonRole.Primary, enabled = show && !busy)
+                DialogAction(strings.getString(R.string.erase_course_field_values), {
+                    commit(fields.filterNot { it.id == field.id }, field.id)
+                }, Modifier.fillMaxWidth(), enabled = show && !busy)
+                DialogAction(strings.getString(R.string.cancel), { removal = null }, Modifier.fillMaxWidth(), enabled = show && !busy)
+            }
         }
     }
 }

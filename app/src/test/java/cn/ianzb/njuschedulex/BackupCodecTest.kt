@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BackupCodecTest {
-    private val options = AppOptions(startup = 2, blur = false, appearance = Appearance.Dark, wideRail = false)
+    private val options = AppOptions(startup = 2, blur = false, appearance = Appearance.Dark, wideRail = false, classQuietControl = ClassQuietControl.Both)
     private val timetable = Timetable(source = "GraduateOffice", term = "2026秋", firstMonday = "2026-09-07",
         periods = "08:00-08:50")
     private val entry = CourseEntry(

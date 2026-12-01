@@ -34,4 +34,6 @@
     <string name="export_settings_summary">将当前设置保存为 JSON 文件</string>
     <string name="import_settings">导入设置</string>
     <string name="import_settings_summary">从 JSON 文件导入设置</string>
+    <string name="current_changelog_unavailable">暂无当前版本的更新日志。</string>
+    <string name="changelog_confirm">@string/ok</string>
 </resources>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
 
@@ -47,7 +47,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun SchoolLogin(source: SchoolSource, onRead: (IncomingSchedule) -> Unit) {
+internal fun SchoolLogin(source: SchoolSource, onRead: (IncomingSchedule) -> Unit, onSignIn: (() -> Unit)? = null) {
     val strings = LocalResources.current
     val context = LocalContext.current
     val script = remember { context.assets.open("school/extract.js").bufferedReader().use { it.readText() } }
@@ -60,6 +60,7 @@ internal fun SchoolLogin(source: SchoolSource, onRead: (IncomingSchedule) -> Uni
     var attemptedAfterLogin by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val reader = when (source) {
+        SchoolSource.MobileApp -> ""
         SchoolSource.UndergraduateOffice -> "undergraduateOffice"
         SchoolSource.UndergraduateSelection -> "undergraduateSelection"
         SchoolSource.GraduateOffice -> "graduateOffice"
@@ -77,8 +78,13 @@ internal fun SchoolLogin(source: SchoolSource, onRead: (IncomingSchedule) -> Uni
         failure = ""
         scope.launch {
             try {
+                if (onSignIn != null && source == SchoolSource.MobileApp) {
+                    NativeScheduleClient.validateMobileSession(context, signedInOnSchoolPage = showLogin && loaded)
+                    onSignIn()
+                    return@launch
+                }
                 if (source.supportsNativeSync) {
-                    onRead(NativeScheduleClient.fetch(source))
+                    onRead(NativeScheduleClient.fetch(source, context, signedInOnSchoolPage = showLogin && loaded))
                     return@launch
                 }
                 checkNotNull(view)
@@ -160,7 +166,8 @@ internal fun SchoolLogin(source: SchoolSource, onRead: (IncomingSchedule) -> Uni
                 showLogin = true
                 web?.loadUrl(source.entry)
             }, enabled = !busy)
-            TextButton(strings.getString(R.string.read_timetable), ::read, Modifier.weight(1f), enabled = (loaded || !showLogin) && !busy,
+            TextButton(strings.getString(if (onSignIn == null) R.string.read_timetable else R.string.campus_check_session),
+                ::read, Modifier.weight(1f), enabled = (loaded || !showLogin) && !busy,
                 colors = ButtonDefaults.textButtonColorsPrimary())
         }
         if (showLogin) ScrollEdgeViewport(Modifier.fillMaxWidth().weight(1f),
@@ -340,7 +347,10 @@ internal fun ImportPreview(
                     val incomingSlots = item.incoming?.meetings.orEmpty()
                     val meetingText = incomingSlots.joinToString("\n") { meeting ->
                         if (meeting.day == 0) strings.getString(R.string.unscheduled)
-                        else listOf(strings.weekday(meeting.day), strings.periodLabel(meeting), meeting.place).filter(String::isNotBlank).joinToString(" · ")
+                        else listOf(strings.weekday(meeting.day), strings.periodLabel(meeting), meeting.place,
+                            formatWeekRanges(meeting.weeks).takeIf(String::isNotBlank)
+                                ?.let { strings.getString(R.string.labeled_weeks, it) }.orEmpty())
+                            .filter(String::isNotBlank).joinToString(" · ")
                     }
                     if (item.type == Change.Same) {
                         Box(Modifier.padding(horizontal = 12.dp)) { Description("$name · $status") }
@@ -389,7 +399,8 @@ internal fun ImportPreview(
                                 val date = requireNotNull(parseMonday(monday))
                                 val periodText = imported.periods?.joinToString("\n")
                                 val target = existing?.let {
-                                    it.copy(firstMonday = date.toString(), totalWeeks = totalWeeks, periods = periodText ?: it.periods)
+                                    it.copy(source = sourceKey, term = term.trim(), firstMonday = date.toString(),
+                                        totalWeeks = totalWeeks, periods = periodText ?: it.periods)
                                 }
                                     ?: Timetable(source = sourceKey, term = term.trim(), firstMonday = date.toString(),
                                         totalWeeks = totalWeeks, periods = periodText ?: njuPeriodText)

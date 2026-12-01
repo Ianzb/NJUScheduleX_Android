@@ -13,6 +13,32 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ScheduleDatabaseTest {
+    @Test fun removingPresetKeepsValuesUnlessErasingTheExactFieldId() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        try {
+            val repo = ScheduleRepository(db)
+            val preset = CourseField("shared-reading", "阅读材料", false)
+            val sameName = CourseField("private-reading", "阅读材料", false)
+            val term = Timetable(source = "", term = "Test", firstMonday = "2026-09-07",
+                courseFields = encodeCourseFields(listOf(preset)))
+            val tableId = repo.dao.insertTable(term)
+            val courseId = repo.dao.insertCourse(Course(tableId = tableId, name = "Course"))
+            val values = listOf(CourseFieldValue(preset, listOf("A")), CourseFieldValue(sameName, listOf("B")))
+            repo.dao.savePersonal(Personal(courseId, courseFieldValues = encodeFieldValues(values)))
+
+            repo.saveCourseFields(term.copy(id = tableId), emptyList())
+            val unconfigured = requireNotNull(repo.dao.findTable("", "Test"))
+            assertEquals(values, decodeFieldValues(repo.dao.personal(courseId)!!.courseFieldValues))
+            repo.saveCourseFields(unconfigured, listOf(preset))
+            val configured = requireNotNull(repo.dao.findTable("", "Test"))
+            repo.saveCourseFields(configured, emptyList(), preset.id)
+            assertEquals(listOf(values.last()), decodeFieldValues(repo.dao.personal(courseId)!!.courseFieldValues))
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun insertingAnEarlierPeriodRemapsMeetingsChangesAndRulesTogether() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()

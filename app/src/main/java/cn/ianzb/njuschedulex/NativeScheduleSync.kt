@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
 import android.app.job.JobInfo
@@ -15,8 +15,10 @@ import androidx.core.content.edit
 import java.io.IOException
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.time.LocalDate
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -28,14 +30,37 @@ internal val SchoolSource.supportsNativeSync: Boolean
 internal class SchoolSessionExpired : IOException("School session expired")
 internal class SchoolScheduleUnavailable : IOException("School returned no usable timetable data")
 
+internal fun schoolResponseRequiresSignIn(target: String, status: Int, location: String?): Boolean {
+    if (status == HttpURLConnection.HTTP_UNAUTHORIZED) return true
+    if (status !in 300..399 || location.isNullOrBlank()) return false
+    val destination = runCatching { URI(target).resolve(location) }.getOrNull() ?: return false
+    return destination.scheme == "https" && destination.host.equals("authserver.nju.edu.cn", ignoreCase = true) &&
+        destination.userInfo == null && destination.port in setOf(-1, 443) &&
+        destination.path?.trimEnd('/') == "/authserver/login"
+}
+
 internal object NativeScheduleClient {
     private const val UNDERGRAD = "https://ehallapp.nju.edu.cn/jwapp/sys/wdkb"
     private const val GRAD = "https://ehallapp.nju.edu.cn/gsapp/sys/wdkbapp"
+    private const val MOBILE = "https://ehallapp.nju.edu.cn/gsapp/sys/yddwdkbappnju"
+    private const val MOBILE_BASE = "$MOBILE/wdkb/getBaseData.do"
+    private const val MOBILE_WEEK = "$MOBILE/wdkb/getWeekCourseList.do"
     private const val SELECTION =
         "https://yjsxk.nju.edu.cn/yjsxkapp/sys/xsxkapp/xsxkCourse/loadStdCourseInfo.do"
 
-    suspend fun fetch(source: SchoolSource, network: Network? = null): IncomingSchedule = withContext(Dispatchers.IO) {
+    suspend fun fetch(
+        source: SchoolSource, context: Context, network: Network? = null, signedInOnSchoolPage: Boolean = false,
+    ): IncomingSchedule = withContext(Dispatchers.IO) {
         when (source) {
+            SchoolSource.MobileApp -> {
+                val session = MobileSchoolSession(context)
+                try {
+                    fetchMobile(source, network, session, signedInOnSchoolPage)
+                } catch (expired: SchoolSessionExpired) {
+                    session.invalidate()
+                    throw expired
+                }
+            }
             SchoolSource.UndergraduateOffice -> {
                 val term = action(source, network, "$UNDERGRAD/modules/jshkcb", "dqxnxq").rows()
                     .optJSONObject(0) ?: throw SchoolScheduleUnavailable()
@@ -80,14 +105,124 @@ internal object NativeScheduleClient {
         }
     }
 
+    suspend fun validateMobileSession(context: Context, signedInOnSchoolPage: Boolean = false) = withContext(Dispatchers.IO) {
+        val session = MobileSchoolSession(context)
+        try {
+            loadMobileBase(SchoolSource.MobileApp, null, session, signedInOnSchoolPage)
+        } catch (expired: SchoolSessionExpired) {
+            session.invalidate()
+            throw expired
+        }
+        Unit
+    }
+
+    private fun mobileCookie(url: String, saved: Map<String, String>): String? {
+        val live = CookieManager.getInstance().getCookie(url)
+        return live?.takeIf { header -> header.split(';').any { it.trimStart().startsWith("MOD_AUTH_CAS=") } }
+            ?: saved[url] ?: live
+    }
+
+    private fun loadMobileBase(
+        source: SchoolSource, network: Network?, session: MobileSchoolSession, signedInOnSchoolPage: Boolean,
+    ): JSONObject {
+        session.requireCurrent(allowNewSignIn = signedInOnSchoolPage)
+        val saved = if (signedInOnSchoolPage) emptyMap() else session.load()
+        val result = request(source, network, MOBILE_BASE, emptyMap(), mobileCookie(MOBILE_BASE, saved)).mobileData()
+        CookieManager.getInstance().flush()
+        session.save(listOf(MOBILE_BASE, MOBILE_WEEK).mapNotNull { url ->
+            mobileCookie(url, saved)?.let { url to it }
+        }.toMap(), allowNewSignIn = signedInOnSchoolPage)
+        return result
+    }
+
+    private suspend fun fetchMobile(
+        source: SchoolSource, network: Network?, session: MobileSchoolSession, signedInOnSchoolPage: Boolean,
+    ): IncomingSchedule = coroutineScope {
+        val base = loadMobileBase(source, network, session, signedInOnSchoolPage)
+        val saved = session.load()
+        val code = base.optString("current_xnxqdm").takeIf(String::isNotBlank) ?: throw SchoolScheduleUnavailable()
+        val role = base.optString("xssf").takeIf(String::isNotBlank) ?: throw SchoolScheduleUnavailable()
+        val terms = base.optJSONArray("xlzcList") ?: throw SchoolScheduleUnavailable()
+        val term = (0 until terms.length()).mapNotNull(terms::optJSONObject)
+            .firstOrNull { it.optString("DM") == code } ?: throw SchoolScheduleUnavailable()
+        val weeks = term.optInt("ZS").takeIf { it in 1..53 } ?: throw SchoolScheduleUnavailable()
+        val current = base.optInt("current_week")
+        val monday = base.optString("start_of_week").take(10).dateOrNull()?.takeIf { current in 1..weeks }
+            ?.minusWeeks((current - 1).toLong())
+            ?: term.optString("QSSJ").take(10).dateOrNull()?.with(java.time.DayOfWeek.MONDAY)
+            ?: throw SchoolScheduleUnavailable()
+        val rows = (1..weeks).chunked(3).flatMap { group ->
+            group.map { week ->
+                async {
+                    session.requireCurrent()
+                    val start = monday.plusWeeks((week - 1).toLong())
+                    val data = request(source, network, MOBILE_WEEK, mapOf(
+                        "xssf" to role, "xnxqdm" to code, "zc" to week.toString(), "ksrq" to start.toString(),
+                        "jsrq" to start.plusDays(6).toString(),
+                    ), mobileCookie(MOBILE_WEEK, saved)).mobileData()
+                    if (!data.optBoolean("success", true)) throw SchoolScheduleUnavailable()
+                    val courses = data.optJSONArray("pkjgList") ?: throw SchoolScheduleUnavailable()
+                    (0 until courses.length()).map { week to courses.getJSONObject(it) }
+                }
+            }.awaitAll().flatten()
+        }
+        session.requireCurrent()
+        decodeMobileRows(term.optString("MC").ifBlank { code }, monday, weeks, rows, base.optJSONArray("skjcList"))
+    }
+
+    private fun JSONObject.mobileData(): JSONObject {
+        if (!optBoolean("success", false)) throw SchoolScheduleUnavailable()
+        return optJSONObject("datas") ?: throw SchoolScheduleUnavailable()
+    }
+
+    internal fun decodeMobileRows(
+        term: String, monday: LocalDate, weeks: Int, rows: List<Pair<Int, JSONObject>>, periods: JSONArray?,
+    ): IncomingSchedule {
+        val courses = JSONArray()
+        var invalid = 0
+        for ((week, row) in rows) {
+            val day = row.optInt("XQ")
+            val start = row.optInt("KSJCDM")
+            val end = row.optInt("JSJCDM")
+            val name = row.optString("KCMC").trim()
+            if (day !in 1..7 || start !in 1..30 || end !in start..30 || name.isBlank()) {
+                invalid++
+                continue
+            }
+            val weekday = "一二三四五六日"[day - 1]
+            courses.put(JSONObject().put("name", name).put("code", row.optString("KCDM"))
+                .put("section", row.optString("BJDM")).put("teacher", row.optString("SKJSXM"))
+                .put("schedule", "${week}周 星期$weekday $start-${end}节 ${row.optString("JASMC")}")
+                .put("notes", listOf(row.optString("XKBZ"), row.optString("BYBZ")).filter(String::isNotBlank).distinct().joinToString("\n")))
+        }
+        if (courses.length() == 0 && invalid > 0) throw SchoolScheduleUnavailable()
+        val decoded = SchoolImport.decode(JSONObject().put("term", term).put("courses", courses).toString())
+        val times = periods?.let { array ->
+            (0 until array.length()).mapNotNull(array::optJSONObject).sortedBy { it.optInt("DM") }
+                .map { "${it.optString("KSSJ")}-${it.optString("JSSJ")}" }
+                .takeIf { it.isNotEmpty() && it.all { slot -> Regex("\\d{2}:\\d{2}-\\d{2}:\\d{2}").matches(slot) } }
+        }
+        val grouped = decoded.courses.map { course ->
+            val meetings = course.meetings.groupBy { it.copy(weeks = "") }.map { (slot, meetings) ->
+                val activeWeeks = meetings.flatMap { SchoolImport.parseWeeks(it.weeks).orEmpty() }.distinct().sorted()
+                slot.copy(weeks = activeWeeks.joinToString(","))
+            }
+            course.copy(meetings = meetings, scheduleComplete = course.scheduleComplete && invalid == 0)
+        }
+        return decoded.copy(courses = grouped, firstMonday = monday.toString(), totalWeeks = weeks, periods = times,
+            warnings = decoded.warnings + invalid)
+    }
+
     private fun action(source: SchoolSource, network: Network?, base: String, name: String, fields: Map<String, String> = emptyMap()): JSONObject {
         val envelope = request(source, network, "$base/$name.do", fields)
         return envelope.optJSONObject("datas")?.optJSONObject(name) ?: throw SchoolScheduleUnavailable()
     }
 
-    private fun request(source: SchoolSource, network: Network?, target: String, fields: Map<String, String>?): JSONObject {
+    private fun request(
+        source: SchoolSource, network: Network?, target: String, fields: Map<String, String>?, sessionCookie: String? = null,
+    ): JSONObject {
         require(source.allows(target))
-        val session = CookieManager.getInstance().getCookie(target)
+        val session = sessionCookie ?: CookieManager.getInstance().getCookie(target)
         if (session.isNullOrBlank()) throw SchoolSessionExpired()
         val url = URL(target)
         val connection = ((network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection).apply {
@@ -112,7 +247,9 @@ internal object NativeScheduleClient {
                 out.write(encoded.toByteArray(Charsets.UTF_8))
             }
             val status = connection.responseCode
-            if (status in 300..399 || status == 401 || status == 403) throw SchoolSessionExpired()
+            if (schoolResponseRequiresSignIn(target, status, connection.getHeaderField("Location"))) {
+                throw SchoolSessionExpired()
+            }
             if (status !in 200..299) throw SchoolScheduleUnavailable()
             connection.headerFields.entries.filter { it.key?.equals("Set-Cookie", true) == true }
                 .flatMap { it.value }.forEach { CookieManager.getInstance().setCookie(target, it) }
@@ -128,7 +265,7 @@ internal object NativeScheduleClient {
                 }
             }.trimStart()
             if (body.startsWith("<")) {
-                if (body.contains("authserver") || body.contains("统一身份认证")) throw SchoolSessionExpired()
+                if (body.contains("统一身份认证") && body.contains("pwdEncryptSalt")) throw SchoolSessionExpired()
                 throw SchoolScheduleUnavailable()
             }
             return JSONObject(body)
@@ -138,6 +275,7 @@ internal object NativeScheduleClient {
     }
 
     private fun SchoolSource.entryReferer() = when (this) {
+        SchoolSource.MobileApp -> entry
         SchoolSource.UndergraduateOffice -> "$UNDERGRAD/*default/index.do"
         SchoolSource.GraduateOffice -> "$GRAD/*default/index.do"
         else -> "https://yjsxk.nju.edu.cn/yjsxkapp/sys/xsxkapp/course_nju.html"
@@ -202,7 +340,7 @@ internal object SchoolSync {
         try {
             val result = try {
                 val source = SchoolSource.valueOf(table.source)
-                val incoming = NativeScheduleClient.fetch(source, network)
+                val incoming = NativeScheduleClient.fetch(source, app, network)
                 val result = app.repository.applyAutomaticSync(table, incoming)
                 if (result.needsReview) {
                     try {

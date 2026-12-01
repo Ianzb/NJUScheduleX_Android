@@ -1,6 +1,9 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 package cn.ianzb.njuschedulex
+
+import cn.ianzb.njuschedulex.effect.BgEffectBackground
+import cn.ianzb.njuschedulex.liquid.rememberCombinedBackdrop
 
 import android.os.Bundle
 import android.content.Intent
@@ -102,7 +105,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         AutomationRecovery.updateJob(this)
         AutomationService.startIfEnabled(this)
-        scheduleApp.background.launch { scheduleApp.reminders.refresh() }
+        scheduleApp.background.launch {
+            val migration = getSharedPreferences("data_migrations", MODE_PRIVATE)
+            if (!migration.getBoolean("import_final_exam_places", false)) {
+                scheduleApp.repository.importExistingFinalExams(includeMissing = !migration.getBoolean("import_final_exams", false))
+                migration.edit().putBoolean("import_final_exams", true).putBoolean("import_final_exam_places", true).apply()
+            }
+            scheduleApp.reminders.refresh()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -176,6 +186,7 @@ class MainActivity : ComponentActivity() {
                             onOptions = { changed ->
                                 val languageChanged = changed.language != options.language
                                 val remindersChanged = languageChanged || changed.liveNotificationStyle != options.liveNotificationStyle ||
+                                    changed.islandPresets != options.islandPresets || changed.classQuietControl != options.classQuietControl ||
                                     changed.classAlarmMode != options.classAlarmMode
                                 val widgetChanged = languageChanged || changed.widgetFontSize != options.widgetFontSize
                                 changed.save(settings)
@@ -191,7 +202,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Root, Search, CourseList, Detail, Edit, Sources, Login, Preview, TermSettings, WeekDisplay, LiveTest, LiveTemplate, CourseFieldPresets, Task, ExamEdit, Review, RulesEdit, AutomationCalendar, ScheduleChange, Backup, Advanced, About, ThirdParty, License }
+private enum class Page { Root, Search, CourseList, Detail, Edit, Sources, Login, Preview, TermSettings, WeekDisplay, LiveTest, IslandPresets, LiveTemplate, CourseFieldPresets, Task, ExamEdit, Review, RulesEdit, AutomationCalendar, ScheduleChange, Backup, Advanced, CampusAccount, About, ThirdParty, License }
 private data class ScheduleRoute(val page: Page) : NavKey
 private val editorPages = setOf(
     Page.Edit, Page.TermSettings, Page.WeekDisplay, Page.Task, Page.ExamEdit,
@@ -264,6 +275,9 @@ private fun ScheduleApp(
     }
     var activeId by rememberSaveable { mutableLongStateOf(initialTable) }
     var activePage by rememberSaveable { mutableStateOf(if (options.startup == 1) Page.CourseList else Page.Root) }
+    var loginOrigin by rememberSaveable { mutableStateOf(Page.Sources) }
+    val campusProfile = rememberCampusProfile()
+    val campusAvatar = rememberCampusAvatar(campusProfile.avatar)
     val editors = remember { editorPages.associateWith { EditorActions() } }
     var templateOrigin by rememberSaveable { mutableStateOf(Page.LiveTest) }
     var templatePhase by rememberSaveable { mutableStateOf(LivePhase.Before) }
@@ -311,6 +325,7 @@ private fun ScheduleApp(
     val initialTab = when (options.startup) {
         2 -> HomeTab.Rules
         3 -> HomeTab.Today
+        4 -> HomeTab.Settings
         else -> HomeTab.Timetable
     }
     val pager = rememberPagerState(initialPage = initialTab.ordinal) { titles.size }
@@ -414,6 +429,10 @@ private fun ScheduleApp(
                 }
             }
             "study.today" -> requestExit { selectTab(HomeTab.Today.ordinal, animate = false); activePage = Page.Root }
+            StudyWidgets.COURSE_LIST_ACTION -> requestExit {
+                selectTab(HomeTab.Timetable.ordinal, animate = false)
+                activePage = Page.CourseList
+            }
             "study.task", "study.tasks", "study.exam", "study.exams" -> {
                 val learningExams = link.action in listOf("study.exam", "study.exams")
                 val snapshot = if (id != 0L && table != null) repository.learning(table.id) else StudySnapshot()
@@ -428,11 +447,12 @@ private fun ScheduleApp(
         }
         onStudyLinkUsed()
     }
-    fun login(channel: SchoolSource) {
+    fun login(channel: SchoolSource, origin: Page = Page.Sources) {
         importSession.reviewingSync = false
         importSession.incoming = null
         importSession.fileSource = null
         source = channel
+        loginOrigin = origin
         retry++
         activePage = Page.Login
     }
@@ -447,7 +467,7 @@ private fun ScheduleApp(
         if (activePage == Page.Backup && backupWorking) return
         activePage = when (activePage) {
             Page.Preview -> Page.Sources
-            Page.Login -> Page.Sources
+            Page.Login -> loginOrigin
             Page.Edit -> if (editingId != 0L) Page.Detail else Page.Root
             Page.Detail -> detailOrigin
             Page.ScheduleChange -> Page.Detail
@@ -472,7 +492,8 @@ private fun ScheduleApp(
             Page.Task, Page.ExamEdit -> studyOrigin
             Page.Review -> Page.ExamEdit
             Page.LiveTemplate -> templateOrigin
-            Page.Login, Page.Preview -> Page.Sources
+            Page.Login -> loginOrigin
+            Page.Preview -> Page.Sources
             Page.ThirdParty -> Page.About
             Page.License -> licenseFrom
             else -> Page.Root
@@ -535,7 +556,7 @@ private fun ScheduleApp(
                     ScheduleDock(
                         liquid = options.liquidDock, items = titles, icons = icons, selectedIndex = dockTab,
                         backdrop = pageBackdrop, blurActive = blurActive, onItemSelected = onItemSelected,
-                        onSearchClick = if (!options.liquidDock) ({
+                        onSearchClick = if (pager.currentPage == HomeTab.Timetable.ordinal && !options.liquidDock) ({
                             navJob?.cancel()
                             scope.launch {
                                 pager.scrollToPage(HomeTab.Timetable.ordinal)
@@ -591,7 +612,10 @@ private fun ScheduleApp(
                     }
                     val pageContent: @Composable (Int) -> Unit = { tab ->
                     // Each composed page records its own surface, including when two pages are visible.
-                    val topBarBackdrop = if (blurActive) rememberLayerBackdrop(backgroundColor = surface) else null
+                    val topBarBackdrop = if (blurActive) {
+                        // About draws its animated background behind the scrollable content.
+                        rememberLayerBackdrop(backgroundColor = if (page == Page.About) Color.Unspecified else surface)
+                    } else null
                     val root = page == Page.Root || searchExpanded
                     val railProgress = remember(rail, railState, pager, tab, root) {
                         val outsideViewport = computedStateOf {
@@ -608,9 +632,20 @@ private fun ScheduleApp(
                         }
                         progress
                     }
+                    val aboutBackdrop = if (page == Page.About && blurActive) rememberLayerBackdrop() else null
+                    val headerBackdrop = if (aboutBackdrop != null && topBarBackdrop != null)
+                        rememberCombinedBackdrop(aboutBackdrop, topBarBackdrop)
+                    else topBarBackdrop
+                    var aboutScroll by remember { mutableFloatStateOf(0f) }
                     Box(Modifier.fillMaxSize()) {
+                        if (page == Page.About) BgEffectBackground(
+                            dynamicBackground = true, isFullSize = true,
+                            modifier = Modifier.matchParentSize(), alpha = { 1f - aboutScroll },
+                            bgModifier = if (aboutBackdrop != null) Modifier.layerBackdrop(aboutBackdrop) else Modifier,
+                        ) {}
                         Box(
-                            Modifier.fillMaxSize().background(surface).windowInsetsPadding(horizontalInsets),
+                            Modifier.fillMaxSize().then(if (page == Page.About) Modifier else Modifier.background(surface))
+                                .windowInsetsPadding(horizontalInsets),
                         ) {
                             val fontScale = LocalDensity.current.fontScale
                             val focusManager = LocalFocusManager.current
@@ -618,10 +653,18 @@ private fun ScheduleApp(
                             val showGrid = root && tabPage == HomeTab.Timetable && table != null
                             val showRules = root && tabPage == HomeTab.Rules
                             val showSettings = root && tabPage == HomeTab.Settings
+                            val sectionPager = when {
+                                showRules -> rulesPager
+                                showSettings -> settingsPager
+                                else -> null
+                            }
                             val scrollBehindBars = !showGrid && page != Page.Login
                             val expandable = !wide && !(root && tabPage == HomeTab.Timetable) &&
                                 page !in listOf(Page.Login, Page.Edit, Page.Preview, Page.About, Page.LiveTemplate)
                             val scrollBehavior = key(page, tab) { MiuixScrollBehavior() }
+                            if (sectionPager != null) LaunchedEffect(sectionPager.settledPage) {
+                                scrollBehavior.state.contentOffset = 0f
+                            }
                             val title = when (page) {
                                 Page.Root -> titles[tab]
                                 Page.Search -> titles[HomeTab.Timetable.ordinal]
@@ -634,6 +677,7 @@ private fun ScheduleApp(
                                 Page.TermSettings -> strings.getString(R.string.term_periods)
                                 Page.WeekDisplay -> stringResource(R.string.week_grid_settings)
                                 Page.LiveTest -> stringResource(R.string.live_test_title)
+                                Page.IslandPresets -> stringResource(R.string.island_preset_appearance)
                                 Page.LiveTemplate -> stringResource(R.string.phase_template, strings.getString(templatePhase.labelRes))
                                 Page.CourseFieldPresets -> strings.getString(R.string.course_field_settings)
                                 Page.Task -> strings.getString(R.string.study_tasks)
@@ -644,18 +688,17 @@ private fun ScheduleApp(
                                 Page.ScheduleChange -> strings.getString(R.string.edit_class_session)
                                 Page.Backup -> stringResource(R.string.backup_title)
                                 Page.Advanced -> stringResource(R.string.advanced_settings)
+                                Page.CampusAccount -> stringResource(R.string.campus_account)
                                 Page.About -> stringResource(R.string.settings_about)
                                 Page.ThirdParty -> strings.getString(R.string.third_party_licenses)
                                 Page.License -> licenseText.title(strings)
                             }
 
-                            var aboutScroll by remember { mutableFloatStateOf(0f) }
-
                             // Record the page for the dock, rail, and dialogs. The chrome itself stays outside this layer.
                             Box(
                                 Modifier.fillMaxSize()
                                     .graphicsLayer { alpha = searchAlpha.value }
-                                    .background(surface)
+                                    .then(if (page == Page.About) Modifier else Modifier.background(surface))
                                     .then(if (searchExpanded) Modifier.clearAndSetSemantics { } else Modifier),
                             ) {
                                 Scaffold(
@@ -671,9 +714,12 @@ private fun ScheduleApp(
                                             layout(child.width + inset, child.height) { child.placeRelative(inset, 0) }
                                         },
                                     contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
+                                    containerColor = if (page == Page.About) Color.Transparent else surface,
                                     topBar = {
                                         GlassTopAppBar(
                                             title = title,
+                                            subtitle = campusProfile.name.takeIf { root && tabPage == HomeTab.Today &&
+                                                campusProfile.signedIn && it.isNotBlank() }.orEmpty(),
                                             contentModifier = Modifier.glassSearchBarTransition(searchExpanded, blurActive) { 1f }
                                                 .windowInsetsPadding(topInsets),
                                             defaultWindowInsetsPadding = false,
@@ -688,11 +734,13 @@ private fun ScheduleApp(
                                                 }
                                             },
                                             scrollBehavior = scrollBehavior,
-                                            backdrop = topBarBackdrop,
+                                            backdrop = headerBackdrop,
                                             progressiveBlur = blurActive,
                                             bandBrush = GlassTopAppBarDefaults.bandBrush(surface),
                                             navigationIcon = {
-                                                if (!root) {
+                                                if (root && !rail) {
+                                                    CampusAccountButton(campusProfile, campusAvatar) { activePage = Page.CampusAccount }
+                                                } else if (!root) {
                                                     val icon = when {
                                                         editor != null -> MiuixIcons.Glass.Close
                                                         isRuntimeShaderSupported() -> MiuixIcons.Glass.ChevronBackward
@@ -703,6 +751,9 @@ private fun ScheduleApp(
                                                 }
                                             },
                                             actions = {
+                                                if (root && rail) {
+                                                    CampusAccountButton(campusProfile, campusAvatar) { activePage = Page.CampusAccount }
+                                                }
                                                 when {
                                                     root && tabPage == HomeTab.Timetable -> {
                                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -732,18 +783,18 @@ private fun ScheduleApp(
                                                 }
                                             },
                                             bottomContent = {
-                                                if (showRules || showSettings) {
+                                                if (sectionPager != null) {
                                                     val tabs = if (showRules) listOf(R.string.rules_reminders, R.string.rules_tasks, R.string.rules_exams)
                                                         else SettingsSection.entries.map { it.label }
                                                     GlassTabRow(
                                                         tabs = tabs.map { stringResource(it) },
-                                                        selectedIndex = if (showRules) rulesPager.currentPage else settingsPager.currentPage,
+                                                        selectedIndex = sectionPager.currentPage,
                                                         onSelect = { index ->
-                                                            if (showRules) selectRuleSection(index)
-                                                            else scope.launch { settingsPager.animateScrollToPage(index) }
+                                                            scope.launch { sectionPager.springAnimateToPage(index) }
                                                         },
-                                                        backdrop = topBarBackdrop,
-                                                        surfaceAlpha = if (scrollBehavior.state.contentOffset < -1f || topBarBackdrop == null) 1f else 0f,
+                                                        backdrop = headerBackdrop,
+                                                        surfaceAlpha = if (scrollBehavior.state.contentOffset < -1f ||
+                                                            scrollBehavior.state.overscrollOffset < -1f) 1f else 0f,
                                                         modifier = Modifier.fillMaxWidth().padding(horizontal = SchedulePageMargin)
                                                             .padding(top = 6.dp, bottom = 12.dp),
                                                     )
@@ -757,8 +808,8 @@ private fun ScheduleApp(
                                     Box(
                                         Modifier.fillMaxSize()
                                             .then(if (topBarBackdrop != null) Modifier.layerBackdrop(topBarBackdrop) else Modifier)
-                                            .background(surface)
-                                            .then(if (expandable) Modifier
+                                            .then(if (page == Page.About) Modifier else Modifier.background(surface))
+                                            .then(if (expandable || page == Page.About) Modifier
                                                 .overScrollVertical(onOffsetChanged = { scrollBehavior.state.overscrollOffset = it }) else Modifier)
                                             .then(if (scrollBehindBars)
                                                 Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
@@ -815,9 +866,6 @@ private fun ScheduleApp(
                                                         CircularProgressIndicator()
                                                     }
                                                     HomeTab.Rules -> {
-                                                        LaunchedEffect(rulesPager.settledPage) {
-                                                            scrollBehavior.state.contentOffset = 0f
-                                                        }
                                                         HorizontalPager(
                                                             state = rulesPager,
                                                             modifier = Modifier.fillMaxSize().clipToBounds(),
@@ -830,6 +878,7 @@ private fun ScheduleApp(
                                                                     entries = courses,
                                                                     rules = rules,
                                                                     changes = changes,
+                                                                    study = study,
                                                                     alarmMode = options.classAlarmMode,
                                                                     onAdd = { preset ->
                                                                         rulePreset = preset
@@ -851,9 +900,7 @@ private fun ScheduleApp(
                                                                 else -> LearningPage(section == 2, study, courses,
                                                                     { openStudy(false, it) },
                                                                     { task -> scope.launch { repository.dao.saveTask(task.copy(completed = !task.completed)) } },
-                                                                    { openStudy(true, it) },
-                                                                    { openStudy(true, 0, it.id) },
-                                                                    { detail(it) })
+                                                                    { openStudy(true, it) })
                                                             }
                                                         }
                                                     }
@@ -871,6 +918,7 @@ private fun ScheduleApp(
                                                             onCheckUpdate = { checkUpdate(true) },
                                                             onOptions = onOptions,
                                                             onTablePicker = { picker = "table" },
+                                                            onRenameTable = { id, name -> check(repository.dao.renameTable(id, name) == 1) },
                                                             onTermSettings = { activePage = Page.TermSettings },
                                                             onWeekDisplay = { activePage = Page.WeekDisplay },
                                                             onCourseFields = { activePage = Page.CourseFieldPresets },
@@ -878,6 +926,7 @@ private fun ScheduleApp(
                                                             onImport = { activePage = Page.Sources },
                                                             onBackup = { activePage = Page.Backup },
                                                             onLiveTest = { activePage = Page.LiveTest },
+                                                            onIslandPresets = { activePage = Page.IslandPresets },
                                                             onAdvanced = { activePage = Page.Advanced },
                                                             onAbout = { activePage = Page.About },
                                                             onReviewSync = { channel, pending ->
@@ -896,8 +945,9 @@ private fun ScheduleApp(
                                                 Page.CourseList -> CourseListPage(table, courses, changes, week, now) { detail(it) }
                                                 Page.Detail -> entry?.let { current ->
                                                     CourseDetail(current, table, changes,
-                                                        addTask = { openStudy(false, 0, current.course.id) },
-                                                        addExam = { openStudy(true, 0, current.course.id) },
+                                                        study = study,
+                                                        openTask = { openStudy(false, it, current.course.id) },
+                                                        openExam = { openStudy(true, it, current.course.id) },
                                                         onColorChange = { color ->
                                                             scope.launch { repository.setCourseColor(current.course.id, color) }
                                                         },
@@ -917,6 +967,9 @@ private fun ScheduleApp(
                                                         table = table,
                                                         totalWeeks = table?.totalWeeks ?: DefaultTermWeeks,
                                                         periodCount = table?.periodTimes()?.size ?: njuPeriods.size,
+                                                        onAddExam = entry?.let { current ->
+                                                            { requestExit { openStudy(true, 0, current.course.id) } }
+                                                        },
                                                         onSave = { draft, personal ->
                                                             val id = repository.saveEdit(table, draft, personal)
                                                             activate(id)
@@ -940,7 +993,10 @@ private fun ScheduleApp(
                                                 }
                                                 Page.Login -> source?.let { channel ->
                                                     key(retry) {
-                                                        SchoolLogin(channel, onRead = { importSession.incoming = it; activePage = Page.Preview })
+                                                        SchoolLogin(channel, onRead = { importSession.incoming = it; activePage = Page.Preview },
+                                                            onSignIn = if (loginOrigin == Page.CampusAccount) {
+                                                                { activePage = Page.CampusAccount }
+                                                            } else null)
                                                     }
                                                 }
                                                 Page.Preview -> {
@@ -969,7 +1025,7 @@ private fun ScheduleApp(
                                                     }
                                                 }
                                                 Page.ExamEdit -> {
-                                                    val linked = courses.firstOrNull { it.course.id == linkedCourse }?.course
+                                                    val linked = courses.firstOrNull { it.course.id == linkedCourse }?.effectiveExamInfo()
                                                     val exam = study.exams.firstOrNull { it.id == studyId }
                                                         ?: if (studyId == 0L) Exam(tableId = table?.id ?: 0, courseId = linkedCourse,
                                                             title = "", date = "", place = linked?.examPlace.orEmpty())
@@ -992,7 +1048,8 @@ private fun ScheduleApp(
                                                     key(current.id, editingRule) {
                                                         val existing = rules.firstOrNull { it.id == editingRule }
                                                         if (editingRule == 0L || existing != null) RuleEditor(
-                                                            current, courses, changes, existing, rulePreset,
+                                                            current, courses, changes, study, existing, rulePreset,
+                                                            options.islandPresets.takeIf { options.liveNotificationStyle == LiveNotificationStyle.XiaomiIsland }.orEmpty(),
                                                             onTemplate = ::openTemplate,
                                                             takeTemplateResult = { takeTemplateResult(Page.RulesEdit) },
                                                             templateResultAvailable = activePage == Page.RulesEdit && templateResult != null,
@@ -1032,6 +1089,9 @@ private fun ScheduleApp(
                                                     restoredOptions?.let(onOptions)
                                                 }
                                                 Page.Advanced -> AdvancedSettingsPage()
+                                                Page.CampusAccount -> CampusAccountPage(campusProfile, campusAvatar) {
+                                                    login(SchoolSource.MobileApp, Page.CampusAccount)
+                                                }
                                                 Page.About -> AboutPage(
                                                     openProjectLicense = { openLicense(LicenseText.Project) },
                                                     openThirdParty = { activePage = Page.ThirdParty },
@@ -1040,19 +1100,37 @@ private fun ScheduleApp(
                                                 Page.ThirdParty -> ThirdPartyPage(::openLicense)
                                                 Page.License -> LicensePage(licenseText, licenseWebsite)
                                                 Page.CourseFieldPresets -> table?.let { current ->
-                                                    CourseFieldPresetsPage(current) { repository.saveCourseFields(current, it) }
+                                                    CourseFieldPresetsPage(current) { fields, eraseId ->
+                                                        repository.saveCourseFields(current, fields, eraseId)
+                                                    }
                                                 }
-                                                Page.LiveTest -> LiveTestPage(options.liveNotificationStyle, rules, reminders,
+                                                Page.LiveTest -> LiveTestPage(options.liveNotificationStyle, rules, reminders, options.islandPresets, options.classQuietControl,
                                                     onTemplate = ::openTemplate,
                                                     takeTemplateResult = { takeTemplateResult(Page.LiveTest) },
                                                     templateResultAvailable = activePage == Page.LiveTest && templateResult != null,
                                                 )
+                                                Page.IslandPresets -> PageList {
+                                                    Group(stringResource(R.string.template_phase)) {
+                                                        Description(stringResource(R.string.island_preset_appearance_summary))
+                                                        LivePhase.entries.forEach { phase ->
+                                                            ArrowPreference(
+                                                                title = stringResource(R.string.edit_phase_template, strings.getString(phase.labelRes)),
+                                                                onClick = { openTemplate(phase, options.islandPresets[phase] ?: LiveText()) },
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                                 Page.LiveTemplate -> {
                                                     val original = remember(templateInput) {
                                                         templateInput.takeIf(String::isNotBlank)?.let { LiveText.decode(org.json.JSONObject(it)) } ?: LiveText()
                                                     }
-                                                    LiveTemplateEditor(templatePhase, original) {
-                                                        templateResult = it.encode().toString()
+                                                    val fields = remember(table, courses, strings) {
+                                                        table?.let { summaryFieldChoices(it, courses, strings) }.orEmpty()
+                                                    }
+                                                    val islandOnly = templateOrigin == Page.IslandPresets
+                                                    LiveTemplateEditor(templatePhase, original, fields, islandOnly) {
+                                                        if (islandOnly) onOptions(options.copy(islandPresets = options.islandPresets + (templatePhase to it)))
+                                                        else templateResult = it.encode().toString()
                                                         back()
                                                     }
                                                 }
@@ -1133,19 +1211,28 @@ private fun ScheduleApp(
                         }
                     }
                     if (page == Page.Root || page == Page.Search) {
-                        val searchTopInsets = if (rail && options.railTop) topInsets.add(WindowInsets(top =
-                            (GlassNavigationRailDefaults.CollapsedTop + GlassNavigationRailDefaults.CollapsedHeight + 4.dp) *
-                                (1f - railState.progress),
-                        )) else topInsets
+                        val searchTopPadding: () -> Dp = remember(rail, railState) {
+                            {
+                                if (rail) (GlassNavigationRailDefaults.CollapsedTop +
+                                    GlassNavigationRailDefaults.CollapsedHeight + 4.dp) * (1f - railState.progress)
+                                else 0.dp
+                            }
+                        }
                         val searchHorizontalInsets = Modifier
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                            .padding(start = if (rail && !options.railTop)
-                                GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth else 0.dp)
+                            .windowInsetsPadding(horizontalInsets)
+                            .layout { measurable, constraints ->
+                                val inset = if (rail) ((GlassNavigationRailDefaults.Margin +
+                                    GlassNavigationRailDefaults.ExpandedWidth) * railState.progress)
+                                    .roundToPx().coerceIn(0, constraints.maxWidth) else 0
+                                val child = measurable.measure(constraints.offset(horizontal = -inset))
+                                layout(child.width + inset, child.height) { child.placeRelative(inset, 0) }
+                            }
                         GlassSearchOverlay(
                             expanded = searchExpanded,
                             onDismissRequest = { activePage = Page.Root },
                             label = strings.getString(R.string.course_search_hint),
-                            topInsets = searchTopInsets,
+                            topInsets = topInsets,
+                            searchTopPadding = searchTopPadding,
                             horizontalInsetsModifier = searchHorizontalInsets,
                             blurEnabled = blurActive,
                             searchIcon = MiuixIcons.Glass.Search,
@@ -1155,10 +1242,10 @@ private fun ScheduleApp(
                                 else resultsState.firstVisibleItemScrollOffset.toFloat()
                             },
                         ) { query ->
-                            val top = searchTopInsets.asPaddingValues().calculateTopPadding() +
+                            val top = topInsets.asPaddingValues().calculateTopPadding() +
                                 GlassSearchOverlayDefaults.BarHeight + GlassSearchOverlayDefaults.VerticalPadding * 2
                             val bottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-                            CourseSearchResults(query, courses, resultsState, searchHorizontalInsets, top, bottom) {
+                            CourseSearchResults(query, courses, resultsState, searchHorizontalInsets, { top + searchTopPadding() }, bottom) {
                                 detail(it, Page.Search)
                             }
                         }
@@ -1183,8 +1270,6 @@ private fun ScheduleApp(
             GlassNavigationRail(
                 items = navigationItems, selectedIndex = if (subpage) -1 else dockTab,
                 onSelect = onItemSelected, backdrop = pageBackdrop, state = railState,
-                modifier = Modifier.graphicsLayer { alpha = searchAlpha.value }
-                    .then(if (searchExpanded) Modifier.clearAndSetSemantics { } else Modifier),
             )
         }
     }
@@ -1280,9 +1365,13 @@ internal fun ConfirmDialog(show: Boolean, title: String, summary: String, close:
     }
 }
 
+internal fun Timetable.baseName(strings: android.content.res.Resources): String = customName.ifBlank {
+    if (source.isBlank() && term == DefaultManualTimetableName) strings.getString(R.string.my_timetable) else term
+}
+
 internal fun Timetable.displayName(strings: android.content.res.Resources): String {
     val label = SchoolSource.entries.firstOrNull { it.name == source }?.labelRes
         ?: CourseFileSource.entries.firstOrNull { it.name == source }?.labelRes
-    val name = if (source.isBlank() && term == DefaultManualTimetableName) strings.getString(R.string.my_timetable) else term
+    val name = baseName(strings)
     return if (label == null) name else "$name · ${strings.getString(label)}"
 }

@@ -1,9 +1,46 @@
 package cn.ianzb.njuschedulex
 
+import java.time.LocalDate
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class SchoolImportTest {
+    @Test fun onlyAuthenticationFailuresRequireSignIn() {
+        val endpoint = "https://ehallapp.nju.edu.cn/gsapp/sys/yddwdkbappnju/wdkb/getBaseData.do"
+        assertTrue(schoolResponseRequiresSignIn(endpoint, 401, null))
+        assertTrue(schoolResponseRequiresSignIn(endpoint, 302,
+            "https://authserver.nju.edu.cn/authserver/login?service=https%3A%2F%2Fehallapp.nju.edu.cn"))
+        assertFalse(schoolResponseRequiresSignIn(endpoint, 403, null))
+        assertFalse(schoolResponseRequiresSignIn(endpoint, 302, "/maintenance"))
+        assertFalse(schoolResponseRequiresSignIn(endpoint, 302, "https://authserver.nju.edu.cn.example.org/authserver/login"))
+    }
+
+    @Test fun mobileRowsCombineWeeklyOccurrencesAndFormatRanges() {
+        val course = JSONObject().put("KCMC", "测试课程").put("KCDM", "TEST101")
+            .put("BJDM", "A").put("XQ", 1).put("KSJCDM", 1).put("JSJCDM", 2).put("JASMC", "教室")
+        val incoming = NativeScheduleClient.decodeMobileRows("测试学期", LocalDate.of(2026, 9, 7), 18,
+            listOf(1 to course, 2 to course, 4 to course), null)
+        assertEquals("2026-09-07", incoming.firstMonday)
+        assertEquals(18, incoming.totalWeeks)
+        val meeting = incoming.courses.single().meetings.single()
+        assertEquals(1, meeting.day)
+        assertEquals(2, meeting.end)
+        assertEquals("1-2, 4", formatWeekRanges(meeting.weeks))
+    }
+
+    @Test fun mobileImportMatchesUniqueCourseCodeAcrossSources() {
+        val local = CourseEntry(Course(id = 9, tableId = 1, sourceKey = "desktop", name = "测试课程（旧）", code = "TEST101"),
+            emptyList(), Personal(courseId = 9, notes = "保留"))
+        val incoming = PlannedCourse(Course(tableId = 0, sourceKey = "mobile", name = "测试课程", code = "TEST101"), emptyList())
+        val review = changesFor(listOf(local), listOf(incoming), matchAcrossSources = true).single()
+        assertEquals(Change.Changed, review.type)
+        assertEquals(9L, review.local?.course?.id)
+        assertEquals("保留", CourseSourceSync(incoming, review.local).apply().third?.notes)
+        val ambiguous = incoming.copy(course = incoming.course.copy(sourceKey = "other-section"))
+        assertEquals(listOf(Change.New, Change.New, Change.Missing),
+            changesFor(listOf(local), listOf(incoming, ambiguous), matchAcrossSources = true).map { it.type })
+    }
     @Test fun actualWeekParityAndUpperBounds() {
         assertEquals(listOf(1, 2, 3, 7, 9, 12, 14), SchoolImport.parseWeeks("1–3周，6-10周(单)，11-15双周"))
         assertNull(SchoolImport.parseWeeks("2-4,时间待定"))
