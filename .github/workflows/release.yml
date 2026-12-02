@@ -36,6 +36,14 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: enhanced
+          cache-disabled: false
+          cache-read-only: false
+          cache-write-only: false
+          cache-overwrite-existing: false
+          cache-cleanup: on-success
+          gradle-home-cache-includes: caches
 
       - name: 解码签名密钥
         run: |

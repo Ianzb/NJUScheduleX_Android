@@ -239,7 +239,7 @@ private fun ScheduleApp(
     val updateScope = rememberCoroutineScope()
     var updateChecking by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableIntStateOf(0) }
-    var newRelease by remember { mutableStateOf<String?>(null) }
+    var newRelease by remember { mutableStateOf<ReleaseCheck.Release?>(null) }
     fun checkUpdate(manual: Boolean) {
         if (updateChecking) return
         if (!ReleaseCheck.configured) {
@@ -593,18 +593,18 @@ private fun ScheduleApp(
                         GlassDialog(
                             show = show, onDismissFinished = finish, backdrop = pageBackdrop, title = stringResource(R.string.check_update),
                             summary = if (release != null && message == R.string.update_available)
-                                stringResource(message, release) else stringResource(message),
+                                stringResource(message, release.tag) else stringResource(message),
                             onDismissRequest = { updateMessage = 0 },
                         ) {
                             DialogActions {
                                 DialogAction(stringResource(R.string.close_dialog), { updateMessage = 0 }, Modifier.weight(1f))
                                 if (release != null && message == R.string.update_available) {
                                     DialogAction(stringResource(R.string.update_open), {
-                                        val url = "https://github.com/" + BuildConfig.RELEASE_REPOSITORY + "/releases/latest"
                                         runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                        }.onSuccess { updateMessage = 0 }.onFailure {
+                                            updateMessage = R.string.update_open_failure
                                         }
-                                        updateMessage = 0
                                     }, Modifier.weight(1f), GlassDialogButtonRole.Primary)
                                 }
                             }

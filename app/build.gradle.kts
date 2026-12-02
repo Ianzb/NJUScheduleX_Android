@@ -4,7 +4,7 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-val releaseRepository = providers.gradleProperty("releaseRepository").orElse("").get()
+val releaseRepository = providers.gradleProperty("releaseRepository").orElse("Ianzb/NJUScheduleX_Android").get()
 require(releaseRepository.isEmpty() || Regex("[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+").matches(releaseRepository))
 
 val signingSecrets = listOf("KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
