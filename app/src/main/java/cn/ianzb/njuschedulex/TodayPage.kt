@@ -47,6 +47,7 @@ internal fun TodayPage(
     table: Timetable?, courses: List<CourseEntry>, changes: List<ScheduleChange>, data: StudySnapshot,
     now: LocalDateTime, course: (Long) -> Unit, task: (Long) -> Unit, exam: (Long) -> Unit,
     onTimetable: () -> Unit, onImport: () -> Unit,
+    onWeek: (Int) -> Unit,
 ) = PageList {
     val strings = LocalResources.current
     val lessons = todayCourses(table, courses, changes, now, includeFinished = true)
@@ -86,4 +87,5 @@ internal fun TodayPage(
             ArrowPreference(title = next.displayTitle(courses, strings), summary = next.caption(), onClick = { exam(next.id) })
         }
     }
+    if (table != null) SemesterProgress(table, courses, changes, data.exams, now, onWeek)
 }

@@ -10,11 +10,20 @@ import java.time.temporal.TemporalAdjusters
 
 private data class TimedSlot(val slot: CourseSlot, val time: LocalTime, val starts: Instant, val ends: Instant)
 
+internal fun eventsOnDate(schedule: RuleSnapshot, date: LocalDate, zone: ZoneId,
+    strings: android.content.res.Resources? = null,
+): List<RuleEvent> {
+    val start = date.atStartOfDay(zone).toInstant()
+    val nextDay = date.plusDays(1).atStartOfDay(zone).toInstant()
+    return buildEvents(schedule, start.minusNanos(1), nextDay.minusNanos(1), zone, strings)
+}
+
 internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant, zone: ZoneId,
     strings: android.content.res.Resources? = null,
 ): List<RuleEvent> {
     if (before < after) return emptyList()
-    val rules = schedule.rules.filter { it.enabled && it.isValid() }.map { rule ->
+    val rules = schedule.rules.filter { it.enabled && it.isValid() }.map { original ->
+        val rule = original.withNotificationTemplate(strings)
         val options = rule.options
         val effective = if (rule.action == RuleKind.Live && schedule.islandPresets.isNotEmpty()) {
             options.copy(liveTexts = schedule.islandPresets + options.liveTexts)
@@ -54,16 +63,38 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
         (rule.courseId == null || rule.courseId == slot.entry.course.id) &&
             (options.periods.isEmpty() || slot.meeting.start in options.periods)
 
+    fun inTimeWindow(slot: TimedSlot, options: AutomationOptions): Boolean =
+        (options.classStartFrom?.let { slot.time >= it } ?: true) &&
+            (options.classStartUntil?.let { slot.time < it } ?: true)
+
     fun nextMatchingSlot(date: LocalDate, rule: CourseRule, options: AutomationOptions): TimedSlot? =
         generateSequence(date.plusDays(1)) { it.plusDays(1) }.takeWhile { it <= termEnd }
             .firstNotNullOfOrNull { future ->
                 val override = calendar[future]?.takeUnless { options.ignoreHolidays }
                 if (override?.isHoliday == true) null
                 else slots(override?.week ?: academicWeek(table, future), override?.day ?: future.dayOfWeek.value, future)
-                    .firstOrNull { matches(it.slot, rule, options) }
+                    .firstOrNull { inTimeWindow(it, options) && matches(it.slot, rule, options) }
             }
 
-    fun summaryClasses(date: LocalDate, rule: CourseRule, options: AutomationOptions): List<Pair<LocalDate, CourseSlot>> {
+    fun summaryClasses(
+        date: LocalDate, rule: CourseRule, options: AutomationOptions, trigger: Instant, slot: CourseSlot?,
+    ): List<Pair<LocalDate, CourseSlot>> {
+        if (options.summaryRange == SummaryRange.TriggerClass) return listOfNotNull(slot?.let { date to it })
+        if (options.summaryRange == SummaryRange.AfterNotification) {
+            val end = trigger.plusSeconds(options.summaryHours * 3600L)
+            val startDate = trigger.atZone(zone).toLocalDate()
+            val endDate = end.atZone(zone).toLocalDate()
+            return generateSequence(startDate) { it.plusDays(1).takeIf { next -> next <= endDate } }
+                .filter { it in termStart..termEnd }
+                .flatMap { actual ->
+                    val adjustment = calendar[actual]?.takeUnless { options.ignoreHolidays }
+                    if (adjustment?.isHoliday == true) emptySequence()
+                    else slots(adjustment?.week ?: academicWeek(table, actual),
+                        adjustment?.day ?: actual.dayOfWeek.value, actual).asSequence()
+                        .filter { it.starts >= trigger && it.starts < end && inTimeWindow(it, options) && matches(it.slot, rule, options) }
+                        .map { actual to it.slot }
+                }.toList()
+        }
         val start = when (options.summaryRange) {
             SummaryRange.Tomorrow -> date.plusDays(1)
             SummaryRange.ThisWeek -> date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -81,15 +112,18 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
                 val lessonWeek = adjustment?.week ?: academicWeek(table, actual)
                 val day = adjustment?.day ?: actual.dayOfWeek.value
                 weeks.getOrPut(lessonWeek) { originalWeekSlots(table, schedule.entries, schedule.changes, lessonWeek) }
-                    .filter { it.meeting.day == day && (rule.courseId == null || rule.courseId == it.entry.course.id) &&
-                        (options.periods.isEmpty() || it.meeting.start in options.periods) }.map { actual to it }
+                    .filter { slot ->
+                        val time = periods.getOrNull(slot.meeting.start - 1)?.substringBefore('-')?.let(LocalTime::parse)
+                        slot.meeting.day == day && matches(slot, rule, options) &&
+                            (options.classStartFrom?.let { time != null && time >= it } ?: true) &&
+                            (options.classStartUntil?.let { time != null && time < it } ?: true)
+                    }.map { actual to it }
             }
         }
     }
 
-    fun summary(date: LocalDate, rule: CourseRule, options: AutomationOptions, keys: Set<String>): Map<String, String> {
+    fun summary(classes: List<Pair<LocalDate, CourseSlot>>, keys: Set<String>): Map<String, String> {
         if (keys.isEmpty()) return emptyMap()
-        val classes = summaryClasses(date, rule, options)
         val values = courseFieldSummaryValues(table, classes.map { it.second.entry }, keys, strings, schedule.study, classes)
         return keys.mapNotNull { key ->
             values.entries.firstOrNull { it.key.key == key }?.value
@@ -98,16 +132,23 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
         }.toMap()
     }
 
-    fun notificationBody(date: LocalDate, rule: CourseRule, options: AutomationOptions, keys: Set<String>, values: Map<String, String>): String? =
-        when (rule.action) {
+    fun makeEvent(date: LocalDate, rule: CourseRule, options: AutomationOptions, keys: Set<String>,
+        slot: TimedSlot?, trigger: Instant,
+    ): RuleEvent? {
+        val classes = if (keys.isEmpty()) emptyList() else summaryClasses(date, rule, options, trigger, slot?.slot)
+        val values = if (rule.action == RuleKind.Summary) emptyMap() else summary(classes, keys)
+        val text = when (rule.action) {
             RuleKind.Summary -> {
-                val classes = summaryClasses(date, rule, options)
                 summarizeCourseFields(table, classes.map { it.second.entry }, options.summaryFields, strings, schedule.study, classes)
             }
             RuleKind.Reminder -> rule.message.takeIf { keys.isNotEmpty() }
                 ?.renderSummaryTokens(values)?.trim()?.take(3500)
             else -> null
         }
+        if (keys.isNotEmpty() && text?.isBlank() == true) return null
+        return RuleEvent(rule, slot?.slot, slot?.starts ?: trigger, slot?.ends ?: trigger, trigger, summary = text,
+            summaryValues = values, summaryCourses = classes.map { it.second.entry.course.name }.distinct())
+    }
 
     val events = buildList {
         for (date in generateSequence(first) { it.plusDays(1).takeIf { next -> next <= last } }) {
@@ -125,15 +166,12 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
                 if (options.days.isNotEmpty() && date.dayOfWeek.value !in options.days) continue
                 if (options.weeks.isNotEmpty() && effectiveWeek !in options.weeks) continue
 
-                val values by lazy {
-                    if (rule.action == RuleKind.Summary) emptyMap() else summary(date, rule, options, summaryKeys)
-                }
-                val text by lazy { notificationBody(date, rule, options, summaryKeys, values) }
-                val candidates = if (useOriginal) original else classes
+                val dayClasses = if (useOriginal) original else classes
+                val candidates = dayClasses.filter { inTimeWindow(it, options) }
                 if (options.trigger.usesClock) {
                     val matching = candidates.filter { matches(it.slot, rule, options) }
                     if (options.trigger == RuleTrigger.AtTimeOnClassDay && matching.isEmpty()) continue
-                    if (options.trigger == RuleTrigger.AtTimeOnFreeDay && candidates.isNotEmpty()) continue
+                    if (options.trigger == RuleTrigger.AtTimeOnFreeDay && dayClasses.isNotEmpty()) continue
                     val time = date.atTime(checkNotNull(options.clock)).atZone(zone).toInstant()
                     if (time <= after || time > before) continue
                     val anchor = matching.firstOrNull { it.ends > time }
@@ -141,11 +179,7 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
                         anchor ?: nextMatchingSlot(date, rule, options) ?: continue
                     } else null
                     val quietSlot = if (rule.action.controlsQuiet && options.quietEnd.needsClass) anchor ?: continue else null
-                    val slot = liveSlot ?: quietSlot
-                    if (summaryKeys.isNotEmpty() && text?.isBlank() == true) continue
-                    val event = RuleEvent(rule, slot?.slot, slot?.starts ?: time, slot?.ends ?: time, time, summary = text,
-                        checklistCourses = if (rule.action == RuleKind.Checklist) matching.map { it.slot.entry } else emptyList(),
-                        summaryValues = values)
+                    val event = makeEvent(date, rule, options, summaryKeys, liveSlot ?: quietSlot, time) ?: continue
                     if (!rule.action.controlsQuiet || event.quietEnds(zone, options) > time) add(event)
                     continue
                 }
@@ -153,11 +187,15 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
                     RuleTrigger.FirstClass -> listOfNotNull(candidates.firstOrNull())
                     RuleTrigger.FirstMorning -> listOfNotNull(candidates.firstOrNull { it.time < options.afternoon })
                     RuleTrigger.FirstAfternoon -> listOfNotNull(candidates.firstOrNull { it.time >= options.afternoon })
+                    RuleTrigger.LastMorning -> listOfNotNull(candidates.filter { it.time < options.afternoon }.maxByOrNull(TimedSlot::ends))
+                    RuleTrigger.LastAfternoon -> listOfNotNull(candidates.filter { it.time >= options.afternoon }.maxByOrNull(TimedSlot::ends))
                     RuleTrigger.LastClass -> listOfNotNull(candidates.maxByOrNull(TimedSlot::ends))
+                    RuleTrigger.NthClass -> listOfNotNull(candidates.getOrNull(options.classNumber - 1))
                     else -> candidates
                 }
                 // Match filters after finding the real first/last class so a later class cannot take its place.
-                for ((slot, _, starts, ends) in selected) {
+                for (timedSlot in selected) {
+                    val (slot, _, starts, ends) = timedSlot
                     if (!matches(slot, rule, options)) continue
                     val offset = rule.minutesBefore() * 60L
                     val trigger = if (options.useFixedAlarmTime) {
@@ -170,15 +208,15 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
                         ClassTiming.AfterEnd -> ends.plusSeconds(offset)
                     }
                     if (trigger > after && trigger <= before) {
-                        if (summaryKeys.isNotEmpty() && text?.isBlank() == true) continue
-                        val event = RuleEvent(rule, slot, starts, ends, trigger, summary = text, summaryValues = values)
+                        val event = makeEvent(date, rule, options, summaryKeys, timedSlot, trigger) ?: continue
                         if (!rule.action.controlsQuiet || event.quietEnds(zone, options) > trigger) add(event)
                     }
                 }
             }
         }
     }
-    return events.sortedWith(compareBy(RuleEvent::trigger, { it.rule.id }, RuleEvent::starts))
+    return events.filterNot { it.runKey() in schedule.skippedRuns }
+        .sortedWith(compareBy(RuleEvent::trigger, { it.rule.id }, RuleEvent::starts))
 }
 
 internal fun RuleEvent.quietEnds(zone: ZoneId, options: AutomationOptions = rule.options): Instant {
@@ -215,3 +253,5 @@ internal fun RuleEvent.phaseAt(now: Instant): LivePhase = when {
 
 internal fun RuleEvent.eventKey(): String =
     "${rule.tableId}/${rule.id}/${courseSlot?.entry?.course?.id ?: 0}/${courseSlot?.meeting?.id ?: 0}/${starts.toEpochMilli()}"
+
+internal fun RuleEvent.runKey(): String = "${trigger.toEpochMilli()}:${eventKey()}"

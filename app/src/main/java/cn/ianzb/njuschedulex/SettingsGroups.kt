@@ -5,7 +5,7 @@ package cn.ianzb.njuschedulex
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -50,7 +50,7 @@ internal fun LazyListScope.settingsGroup(@StringRes title: Int, vararg rows: Set
                 Modifier
             }
             CompositionLocalProvider(LocalContentColor provides colors.contentColor) {
-                Box(
+                Column(
                     modifier = Modifier.fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, bottom = if (isLast) 12.dp else 0.dp)
                         .then(seam)

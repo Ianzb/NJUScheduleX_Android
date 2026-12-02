@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.*
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -106,7 +107,8 @@ internal fun CourseFieldDialog(
         largeScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480,
         onDismissRequest = { if (!busy) close() }) {
         DialogScrollColumn(Modifier.heightIn(max = 218.dp), spacing = 6.dp) {
-            if (!lockedField) Input(strings.getString(R.string.field_name), name) { name = it.take(60) }
+            if (!lockedField) TextField(value = name, label = strings.getString(R.string.field_name),
+                modifier = Modifier.fillMaxWidth(), singleLine = true, onValueChange = { name = it.take(60) })
             if (original == null) SwitchPreference(title = strings.getString(R.string.multiple_values), summary = strings.getString(R.string.multiple_values_summary),
                 checked = list, onCheckedChange = {
                     list = it
@@ -130,12 +132,14 @@ internal fun CourseFieldDialog(
                     values.forEachIndexed { index, value ->
                         InlineFieldAction(strings.getString(R.string.remove), MiuixIcons.Glass.Close,
                             onClick = { values = values.filterIndexed { i, _ -> i != index } }) {
-                            Input(strings.getString(R.string.item_number, index + 1), value, Modifier.weight(1f)) {
-                                values = values.mapIndexed { i, old -> if (i == index) it.take(500) else old }
-                            }
+                            TextField(value = value, label = strings.getString(R.string.item_number, index + 1),
+                                modifier = Modifier.weight(1f), singleLine = true, onValueChange = { text ->
+                                    values = values.mapIndexed { i, old -> if (i == index) text.take(500) else old }
+                                })
                         }
                     }
-                } else Input(strings.getString(R.string.value), values.firstOrNull().orEmpty()) { values = listOf(it.take(500)) }
+                } else TextField(value = values.firstOrNull().orEmpty(), label = strings.getString(R.string.value),
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, onValueChange = { values = listOf(it.take(500)) })
             }
             if (!valid && name.isNotBlank()) FieldError(strings.getString(R.string.duplicate_field_name))
         }
@@ -151,7 +155,7 @@ internal fun CourseFieldDialog(
             DialogAction(if (schemaOnly) strings.getString(R.string.save) else strings.getString(R.string.ok), onClick = {
                 val chosenName = if (original != null && name.trim() == initialName) original.field.name else name.trim()
                 val field = original?.field?.copy(name = chosenName) ?: CourseField(name = chosenName, list = list)
-                val revised = if (schemaOnly) emptyList() else values.map(String::trim).filter(String::isNotBlank)
+                val revised = if (schemaOnly) emptyList() else distinctItems(values)
                 save(if (original?.values == revised && original.field == field) original else CourseFieldValue(field, revised))
             }, modifier = Modifier.weight(1f), enabled = show && valid && !busy, role = GlassDialogButtonRole.Primary)
         }

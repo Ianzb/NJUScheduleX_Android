@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skip_rule_once">Skip this run</string>
+    <string name="skip_rule_once_summary">Only this scheduled run will be skipped.</string>
+    <string name="run_skipped">This run is skipped</string>
+    <string name="restore_rule_run">Restore this run</string>
+    <string name="skip_rule_failed">This run is due or has already been sent to the system Clock.</string>
+    <string name="rule_simulation">Simulate rule</string>
+    <string name="rule_simulation_date">Date to simulate</string>
+    <string name="simulation_no_runs_on_date">This rule has no runs scheduled for the selected date.</string>
+    <string name="simulation_summary_courses">Classes in the summary: %1$s</string>
+    <string name="semester_progress">Semester progress</string>
+    <string name="semester_no_classes">Add class sessions to see your progress.</string>
+    <string name="semester_next_week_exams">Exams next week: %1$d</string>
+    <string name="semester_finishing_courses">Courses ending this week: %1$d</string>
+    <string name="semester_next_class">Next class</string>
+    <string name="calendar_export_group">Calendar</string>
+    <string name="calendar_export">Export classes and exams</string>
+    <string name="calendar_include_place">Include classrooms and exam locations</string>
+    <string name="calendar_include_teacher">Include instructors</string>
+    <string name="calendar_include_notes">Include personal notes</string>
+    <string name="calendar_save_ics">Save .ics file</string>
+    <string name="sync_impact_title">Timetable change preview</string>
+    <string name="sync_impact_counts">%1$d new conflicts · %2$d affected runs · %3$d new runs</string>
+    <string name="sync_impact_submitted">%1$d affected alarms have been sent to the system Clock. Check them in Clock.</string>
+</resources>

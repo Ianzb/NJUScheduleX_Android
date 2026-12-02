@@ -36,22 +36,21 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 
 @Composable
 internal fun RulesPage(
@@ -266,16 +265,21 @@ private fun UpcomingAutomation(snapshot: RuleSnapshot, alarmMode: ClassAlarmMode
         events.orEmpty().filter { it.rule.action.controlsQuiet && it.trigger <= now && it.quietEnds(zone) > now }
             .sortedBy { it.quietEnds(zone) }
     }
-    val nextAlarm = upcoming.firstOrNull { it.rule.action == RuleKind.Alarm }
     val app = LocalContext.current.applicationContext as ScheduleApplication
     val submitted by app.reminders.submittedAlarmTimes.collectAsStateWithLifecycle()
+    val skipped by app.reminders.skippedRuns.collectAsStateWithLifecycle()
+    val nextAlarm = upcoming.firstOrNull { it.rule.action == RuleKind.Alarm && it.runKey() !in skipped }
+    val scope = rememberCoroutineScope()
+    var selectedRun by remember { mutableStateOf<RuleEvent?>(null) }
+    var skipError by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var expanded by rememberSaveable(snapshot.timetable.id) { mutableStateOf(false) }
-    var limit by rememberSaveable(snapshot.timetable.id) { mutableIntStateOf(12) }
-    val nextRuns = remember(upcoming) { (upcoming.take(12) + upcoming.distinctBy { it.rule.id }).toSet() }
+    var limit by rememberSaveable(snapshot.timetable.id) { mutableIntStateOf(8) }
+    val nextRuns = remember(upcoming) { upcoming.take(8) }
     val visible = remember(nextRuns, ongoingQuiet) {
         (nextRuns.map { it to it.trigger } + ongoingQuiet.map { it to it.quietEnds(zone) }).sortedBy { it.second }
     }
-    val extra = remember(upcoming, nextRuns) { upcoming.filterNot { it in nextRuns } }
+    val extra = remember(upcoming, nextRuns) { upcoming.drop(nextRuns.size) }
 
     @Composable
     fun RunRow(event: RuleEvent, scheduledAt: Instant) {
@@ -288,24 +292,18 @@ private fun UpcomingAutomation(snapshot: RuleSnapshot, alarmMode: ClassAlarmMode
             return
         }
         val action = event.rule.action
-        val details = when {
-            action.controlsQuiet -> strings.getString(R.string.quiet_release_at, formatAutomationTime(event.quietEnds(zone)))
-            action == RuleKind.Checklist -> event.packingItems().joinToString(strings.listSeparator())
-            action == RuleKind.Summary || action == RuleKind.Reminder -> event.summary ?: event.rule.message
-            else -> null
-        }
         val systemAlarm = action == RuleKind.Alarm && alarmMode == ClassAlarmMode.SystemClock
         val status = if (systemAlarm) systemAlarmSubmissionText(event.trigger, now, submitted) else null
-        val summary = listOfNotNull(eventSummary(event), strings.getString(action.labelRes).takeIf { event.rule.name.isNotBlank() },
-            details?.takeIf(String::isNotBlank), status).joinToString("\n")
-        ArrowPreference(title = event.rule.title(strings), summary = summary, onClick = { onEdit(event.rule) })
-        if (systemAlarm && event == nextAlarm) SystemAlarmTransferPreference()
+        val isSkipped = event.runKey() in skipped
+        val summary = listOfNotNull(eventSummary(event),
+            strings.getString(R.string.run_skipped).takeIf { isSkipped }, status?.takeUnless { isSkipped }).joinToString(" · ")
+        ArrowPreference(title = event.rule.title(strings),
+            summary = summary, onClick = { skipError = false; selectedRun = event })
     }
     Group(strings.getString(R.string.upcoming_automation)) {
         when {
             events == null -> Description(strings.getString(R.string.processing))
             upcoming.isEmpty() && ongoingQuiet.isEmpty() -> Description(strings.getString(R.string.no_upcoming_automation))
-            else -> Description(strings.getString(R.string.upcoming_automation_summary))
         }
         visible.forEach { (event, scheduledAt) -> RunRow(event, scheduledAt) }
     }
@@ -314,36 +312,43 @@ private fun UpcomingAutomation(snapshot: RuleSnapshot, alarmMode: ClassAlarmMode
         extra.take(limit).forEach { RunRow(it, it.trigger) }
         if (extra.size > limit) ActionPreference(strings.getString(R.string.show_more_automation), MiuixIcons.Glass.Add) { limit += 12 }
     }
-    val nextList = events.orEmpty().firstOrNull {
-        maxOf(it.starts, it.trigger) > now && it.rule.action == RuleKind.Checklist && it.packingItems().isNotEmpty()
-    }
-    if (nextList != null) PackingChecklist(nextList)
-}
-
-@Composable
-private fun PackingChecklist(event: RuleEvent) {
-    val strings = LocalResources.current
-    val zone = ZoneId.systemDefault()
-    val date = event.starts.atZone(zone).toLocalDate()
-    val context = LocalContext.current
-    val preferences = remember { context.getSharedPreferences("packing", android.content.Context.MODE_PRIVATE) }
-    val key = "$date/${event.rule.id}/${event.courseSlot?.entry?.course?.id ?: 0}/${event.starts.epochSecond}"
-    var packed by remember(key) { mutableStateOf(preferences.getStringSet(key, emptySet()).orEmpty().toSet()) }
-    LaunchedEffect(date) {
-        val today = LocalDate.now()
-        val staleKeys = preferences.all.keys.filter { item ->
-            runCatching { LocalDate.parse(item.substringBefore('/')).isBefore(today.minusDays(7)) }.getOrDefault(false)
-        }
-        if (staleKeys.isNotEmpty()) preferences.edit { staleKeys.forEach(::remove) }
-    }
-    Group(strings.getString(R.string.next_class_checklist)) {
-        Description(listOfNotNull(event.courseName, event.starts.atZone(zone).format(DateTimeFormatter.ofPattern("MM-dd HH:mm")))
-            .joinToString(" · "))
-        event.packingItems().forEach { item ->
-            CheckboxPreference(checked = item in packed, onCheckedChange = { state ->
-                packed = if (state) packed + item else packed - item
-                preferences.edit { putStringSet(key, packed) }
-            }, title = item)
+    RetainedDialog(selectedRun) { event, show, finish ->
+        val action = event.rule.action
+        val isSkipped = event.runKey() in skipped
+        val alarmSubmitted = action == RuleKind.Alarm && event.trigger.toEpochMilli() in submitted
+        GlassDialog(show = show, onDismissFinished = finish, title = event.rule.title(strings),
+            summary = eventSummary(event), backdrop = LocalScheduleBackdrop.current,
+            onDismissRequest = { if (!saving) selectedRun = null }) {
+            DialogScrollColumn(Modifier.heightIn(max = 240.dp)) {
+                when {
+                    action.controlsQuiet -> Description(strings.getString(R.string.quiet_release_at,
+                        formatAutomationTime(event.quietEnds(zone))))
+                    action in listOf(RuleKind.Summary, RuleKind.Reminder) ->
+                        (event.summary ?: event.rule.message).takeIf(String::isNotBlank)?.let { Description(it) }
+                }
+                if (action == RuleKind.Alarm && alarmMode == ClassAlarmMode.SystemClock) {
+                    if (isSkipped) Description(strings.getString(R.string.run_skipped))
+                    else Description(systemAlarmSubmissionText(event.trigger, now, submitted))
+                    if (!isSkipped && !alarmSubmitted && event == nextAlarm) SystemAlarmTransferPreference()
+                }
+                ArrowPreference(title = strings.getString(R.string.edit_rule), enabled = show && !saving,
+                    onClick = { selectedRun = null; onEdit(event.rule) })
+                if (skipError) Description(strings.getString(R.string.skip_rule_failed))
+            }
+            DialogActions {
+                DialogAction(strings.getString(R.string.cancel), { selectedRun = null }, Modifier.weight(1f), enabled = !saving)
+                if (!alarmSubmitted && event.trigger > now) {
+                    DialogAction(strings.getString(if (isSkipped) R.string.restore_rule_run else R.string.skip_rule_once), {
+                        saving = true
+                        scope.launch {
+                            try {
+                                skipError = !app.reminders.setRunSkipped(event, !isSkipped)
+                                if (!skipError) selectedRun = null
+                            } finally { saving = false }
+                        }
+                    }, Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show && !saving)
+                }
+            }
         }
     }
 }

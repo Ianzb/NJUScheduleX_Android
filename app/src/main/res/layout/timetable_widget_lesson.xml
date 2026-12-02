@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/timetable_widget_card" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginTop="3dp" android:paddingHorizontal="3dp" android:paddingVertical="2dp"
+    android:orientation="vertical" android:background="@drawable/study_widget_row">
+    <TextView android:id="@+id/timetable_widget_lesson_name" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:includeFontPadding="false"
+        android:maxLines="1" android:ellipsize="end" android:textColor="@color/widget_title"
+        android:textStyle="bold" />
+    <TextView android:id="@+id/timetable_widget_lesson_detail" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:includeFontPadding="false"
+        android:maxLines="1" android:ellipsize="end" android:textColor="@color/widget_text" />
+</LinearLayout>

@@ -1,5 +1,9 @@
 <resources>
     <string name="widget_today">Today\'s classes</string>
+    <string name="widget_tomorrow">Tomorrow’s timetable</string>
+    <string name="widget_two_days">Two-day timetable</string>
+    <string name="widget_week">Weekly timetable</string>
+    <string name="widget_no_class">No class</string>
     <string name="widget_tasks">Study tasks</string>
     <string name="widget_exam">Exam countdown</string>
 </resources>

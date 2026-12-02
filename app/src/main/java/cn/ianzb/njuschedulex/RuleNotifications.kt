@@ -96,6 +96,27 @@ internal class RuleNotifications(
     val clockHandoffRequests = handoffRequests.asSharedFlow()
     private val submittedTimes = MutableStateFlow(systemAlarmHandoffs(Instant.now()))
     val submittedAlarmTimes = submittedTimes.asStateFlow()
+    private val skipped = MutableStateFlow(preferences.getStringSet("skipped_runs", emptySet()).orEmpty().toSet())
+    val skippedRuns = skipped.asStateFlow()
+
+    suspend fun setRunSkipped(event: RuleEvent, skip: Boolean): Boolean = mutex.withLock {
+        val now = Instant.now()
+        if (event.trigger <= now || (skip && event.rule.action == RuleKind.Alarm &&
+                event.trigger.toEpochMilli() in systemAlarmHandoffs(now))) return@withLock false
+        val key = event.runKey()
+        // Keep recent entries so a late receiver cannot deliver a skipped run.
+        val retained = skipped.value.filterTo(mutableSetOf()) {
+            (it.substringBefore(':').toLongOrNull() ?: 0) >= now.minusSeconds(86400).toEpochMilli()
+        }
+        val updated = if (skip) retained + key else retained - key
+        if (!preferences.edit().putStringSet("skipped_runs", updated).commit()) return@withLock false
+        skipped.value = updated
+        val state = snapshot()
+        schedule(state, now)
+        scheduleClockHandoff(state, now)
+        reconcileTimeline(state, now)
+        true
+    }
 
     private fun systemAlarmModeEnabled(): Boolean = ClassAlarmMode.fromName(
         context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("classAlarmMode", null),
@@ -282,7 +303,8 @@ internal class RuleNotifications(
 
     private suspend fun snapshot(): RuleSnapshot? {
         val prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-        val snapshot = repository.reminderSnapshot(prefs.getLong("table", 0)) ?: return null
+        val snapshot = repository.reminderSnapshot(prefs.getLong("table", 0))
+            ?.copy(skippedRuns = skipped.value) ?: return null
         return if (isXiaomiDevice() && LiveNotificationStyle.read(prefs) == LiveNotificationStyle.XiaomiIsland)
             snapshot.copy(islandPresets = readIslandPresets(prefs))
         else snapshot
@@ -528,19 +550,8 @@ internal class RuleNotifications(
     private fun notify(event: RuleEvent, zone: ZoneId) {
         if (!notificationsAllowed()) return
         createChannels()
-        val rule = event.rule
-        val name = event.courseName
-        val time = event.starts.atZone(zone).format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
-        val location = event.courseSlot?.meeting?.place.orEmpty()
-        val content = listOf(time, location).filter(String::isNotBlank).joinToString(" · ")
-        val body = when (rule.action) {
-            RuleKind.Checklist -> event.packingItems().joinToString(strings.listSeparator()).ifBlank { strings.getString(R.string.empty_packing_checklist) }
-            RuleKind.Summary, RuleKind.Reminder -> event.summary ?: rule.message
-            else -> rule.message
-        }
-        val message = listOf(content, body).filter(String::isNotBlank).joinToString("\n")
+        val (title, message) = event.notificationText(zone, strings)
         val isAlarm = event.lane() == DeliveryLane.Alarm
-        val title = listOf(rule.title(strings), name).filterNotNull().joinToString(" · ")
         if (isAlarm && ClassAlarmService.ring(context, title, message)) return
         val channel = if (isAlarm) CLASS_ALARM else CLASS_NOTICE
         val builder = Notification.Builder(context, channel)

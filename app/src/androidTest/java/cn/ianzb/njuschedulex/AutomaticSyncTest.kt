@@ -11,6 +11,29 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AutomaticSyncTest {
+    @Test fun previewShowsCollisionAndRescheduledReminderAndCalendarReflectsMove() {
+        val strings = InstrumentationRegistry.getInstrumentation().targetContext.scheduleResources()
+        val table = Timetable(id = 1, source = "", term = "测试", firstMonday = "2026-09-07", totalWeeks = 1)
+        val meeting = Meeting(id = 1, courseId = 1, day = 1, start = 1, end = 1, weeks = "1", place = "原教室")
+        val course = CourseEntry(Course(id = 1, tableId = 1, name = "实验", sourceKey = "lab"), listOf(meeting), null)
+        val other = CourseEntry(Course(id = 2, tableId = 1, name = "数学"),
+            listOf(meeting.copy(id = 2, courseId = 2, day = 2)), null)
+        val incoming = PlannedCourse(course.course, listOf(meeting.copy(day = 2, place = "新教室").withoutIds()))
+        val review = changesFor(listOf(course, other), listOf(incoming))
+        val reminder = CourseRule(id = 1, tableId = 1, courseId = 1, kind = RuleKind.Reminder.name)
+        val before = RuleSnapshot(table, listOf(course, other), listOf(reminder), emptyList())
+        val impact = syncImpact(before, table, review, setOf(0), mapOf(0 to setOf(CourseSyncField.Meetings)),
+            java.time.Instant.parse("2026-09-06T00:00:00Z"), java.time.ZoneOffset.UTC, strings)
+        assertEquals(1, impact.conflicts.size)
+        assertEquals(86400, java.time.Duration.between(impact.removedRuns.single().trigger,
+            impact.addedRuns.single().trigger).seconds)
+        val ics = calendarIcs(table, listOf(course), listOf(ScheduleChange(1, 1, "2026-09-08", 1, 1, "新教室")),
+            listOf(Exam(id = 1, tableId = 1, title = "考试", date = "2026-09-09")), strings, true, false, false)
+        assertTrue(ics.contains("LOCATION:新教室\r\n"))
+        assertFalse(ics.contains("原教室"))
+        assertTrue(ics.contains("DTSTART;VALUE=DATE:20260909\r\n"))
+    }
+
     @Test fun optedInTableRegistersARealNetworkJob() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val jobs = context.getSystemService(JobScheduler::class.java)
@@ -23,7 +46,7 @@ class AutomaticSyncTest {
             SchoolSync.setEnabled(context, id, false)
         }
     }
-    @Test fun overwritesOnlyAnUnambiguousMatchingCourseAndKeepsLocalChanges() = runBlocking {
+    @Test fun timetableChangesWaitForReviewAndKeepLocalChanges() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
         try {
@@ -49,11 +72,11 @@ class AutomaticSyncTest {
                 PlannedCourse(Course(tableId = 0, sourceKey = "native-1", name = "程序设计", code = "CS101"), listOf(moved)),
                 PlannedCourse(Course(tableId = 0, sourceKey = "native-2", name = "数学", code = "MA100"), listOf(moved)),
             ), warnings = 0)
-            repository.applyAutomaticSync(table, incoming)
+            assertTrue(repository.applyAutomaticSync(table, incoming).needsReview)
             val current = dao.snapshot(table.id).associateBy { it.course.id }
             assertEquals(setOf(first, second, missing), current.keys)
             assertEquals("自用备注", current[first]?.personal?.notes)
-            assertEquals("新教室", current[first]?.meetings?.single()?.place)
+            assertEquals("原教室", current[first]?.meetings?.single()?.place)
             assertEquals(adjusted, current[second]?.meetings?.single())
             assertEquals(first, dao.rules(table.id).single().courseId)
             assertEquals(adjusted.id, dao.changes(table.id).single().meetingId)

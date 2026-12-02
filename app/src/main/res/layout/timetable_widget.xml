@@ -1,0 +1,22 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/timetable_widget_background" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:orientation="vertical"
+    android:padding="8dp" android:background="@drawable/study_widget_background">
+    <LinearLayout android:id="@+id/timetable_widget_header" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="horizontal"
+        android:gravity="center_vertical" android:paddingHorizontal="3dp">
+        <TextView android:id="@+id/timetable_widget_title" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="1"
+            android:ellipsize="end" android:includeFontPadding="false"
+            android:textColor="@color/widget_title" android:textStyle="bold" />
+        <TextView android:id="@+id/timetable_widget_caption" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:maxLines="1" android:layout_marginStart="6dp"
+            android:textColor="@color/widget_accent" android:includeFontPadding="false" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/timetable_widget_columns" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal"
+        android:layout_marginTop="5dp" android:baselineAligned="false" />
+    <TextView android:id="@+id/timetable_widget_empty" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:gravity="center"
+        android:maxLines="2" android:textColor="@color/widget_text" android:visibility="gone" />
+</LinearLayout>

@@ -9,10 +9,12 @@ import org.json.JSONObject
 internal enum class RuleTrigger(val labelRes: Int) {
     AllClasses(R.string.trigger_every_class), FirstClass(R.string.trigger_first_class), FirstMorning(R.string.trigger_first_morning),
     FirstAfternoon(R.string.trigger_first_afternoon), LastClass(R.string.trigger_last_class),
-    AtTime(R.string.trigger_at_time), AtTimeOnClassDay(R.string.trigger_on_class_days), AtTimeOnFreeDay(R.string.trigger_on_free_days);
+    AtTime(R.string.trigger_at_time), AtTimeOnClassDay(R.string.trigger_on_class_days), AtTimeOnFreeDay(R.string.trigger_on_free_days),
+    LastMorning(R.string.trigger_last_morning), LastAfternoon(R.string.trigger_last_afternoon), NthClass(R.string.trigger_nth_class);
 
     val usesClock get() = this == AtTime || this == AtTimeOnClassDay || this == AtTimeOnFreeDay
     val selectsOneClass get() = !usesClock && this != AllClasses
+    val usesAfternoonCutoff get() = this == FirstMorning || this == FirstAfternoon || this == LastMorning || this == LastAfternoon
 }
 
 internal enum class ClassTiming(val labelRes: Int) {
@@ -20,7 +22,8 @@ internal enum class ClassTiming(val labelRes: Int) {
 }
 
 internal enum class SummaryRange(val labelRes: Int) {
-    Today(R.string.same_day), Tomorrow(R.string.next_day), ThisWeek(R.string.this_week), NextDays(R.string.next_days)
+    Today(R.string.same_day), Tomorrow(R.string.next_day), ThisWeek(R.string.this_week), NextDays(R.string.next_days),
+    AfterNotification(R.string.summary_after_notification), TriggerClass(R.string.summary_trigger_class),
 }
 
 internal enum class QuietEnd(val labelRes: Int) {
@@ -119,8 +122,12 @@ internal data class AutomationOptions(
     val ignoreHolidays: Boolean = false,
     val useFixedAlarmTime: Boolean = false,
     val afternoon: LocalTime = LocalTime.NOON,
+    val classNumber: Int = 2,
+    val classStartFrom: LocalTime? = null,
+    val classStartUntil: LocalTime? = null,
     val summaryRange: SummaryRange = SummaryRange.Today,
     val summaryDays: Int = 3,
+    val summaryHours: Int = 6,
     val summaryFields: Set<String> = emptySet(),
     val quietEnd: QuietEnd = QuietEnd.AtEnd,
     val quietEndMinutes: Int = 15,
@@ -141,8 +148,12 @@ internal data class AutomationOptions(
         put("ignoreHolidays", ignoreHolidays)
         put("fixedAlarm", useFixedAlarmTime)
         put("afternoon", afternoon.toString())
+        if (classNumber != 2) put("classNumber", classNumber)
+        classStartFrom?.let { put("classStartFrom", it.toString()) }
+        classStartUntil?.let { put("classStartUntil", it.toString()) }
         put("summaryRange", summaryRange.name)
         put("summaryDays", summaryDays)
+        if (summaryHours != 6) put("summaryHours", summaryHours)
         put("summaryFields", JSONArray(summaryFields.sorted()))
         put("quietEnd", quietEnd.name)
         put("quietEndMinutes", quietEndMinutes)
@@ -156,6 +167,8 @@ internal data class AutomationOptions(
 
     fun validFor(kind: RuleKind): Boolean =
         days.all { it in 1..7 } && weeks.all { it in teachingWeeks } && periods.all { it in 1..30 } &&
+            classNumber in 1..30 && (summaryRange != SummaryRange.AfterNotification || summaryHours in 1..24) &&
+            (classStartFrom == null || classStartUntil == null || classStartFrom < classStartUntil) &&
             liveAfterMinutes in 0..1440 && liveChipMinutes in 0..1440 &&
             (!kind.controlsQuiet || (quietEndMinutes in 1..1440 && (quietEnd != QuietEnd.AtTime || quietEndClock != null))) &&
             ((!trigger.usesClock && !useFixedAlarmTime) || clock != null) &&
@@ -181,8 +194,12 @@ internal data class AutomationOptions(
                 days = numbers("days"), weeks = numbers("weeks"), periods = numbers("periods"),
                 ignoreHolidays = json.optBoolean("ignoreHolidays"), useFixedAlarmTime = json.optBoolean("fixedAlarm"),
                 afternoon = LocalTime.parse(json.optString("afternoon", "12:00")),
+                classNumber = json.optInt("classNumber", 2),
+                classStartFrom = json.optString("classStartFrom").takeIf(String::isNotBlank)?.let(LocalTime::parse),
+                classStartUntil = json.optString("classStartUntil").takeIf(String::isNotBlank)?.let(LocalTime::parse),
                 summaryRange = SummaryRange.valueOf(json.optString("summaryRange", SummaryRange.Today.name)),
                 summaryDays = json.optInt("summaryDays", 3),
+                summaryHours = json.optInt("summaryHours", 6),
                 summaryFields = json.optJSONArray("summaryFields")?.let { array ->
                     (0 until array.length()).map(array::getString).toSet()
                 }.orEmpty(),

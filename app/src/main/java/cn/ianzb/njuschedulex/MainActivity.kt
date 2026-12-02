@@ -72,6 +72,7 @@ import top.yukonga.miuix.kmp.nav.transition.NavSettleSpec
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
 import androidx.compose.animation.core.LinearEasing
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.flowOf
@@ -429,6 +430,15 @@ private fun ScheduleApp(
                 }
             }
             "study.today" -> requestExit { selectTab(HomeTab.Today.ordinal, animate = false); activePage = Page.Root }
+            StudyWidgets.TIMETABLE_ACTION -> requestExit {
+                val date = LocalDate.now()
+                val widgetDate = link.getLongExtra(StudyWidgets.TIMETABLE_DATE, date.toEpochDay())
+                val target = if (widgetDate in date.minusDays(7).toEpochDay()..date.plusDays(7).toEpochDay())
+                    LocalDate.ofEpochDay(widgetDate) else date
+                table?.let { selectWeek(it.currentWeek(target)) }
+                selectTab(HomeTab.Timetable.ordinal, animate = false)
+                activePage = Page.Root
+            }
             StudyWidgets.COURSE_LIST_ACTION -> requestExit {
                 selectTab(HomeTab.Timetable.ordinal, animate = false)
                 activePage = Page.CourseList
@@ -846,6 +856,7 @@ private fun ScheduleApp(
                                                             selectTab(HomeTab.Timetable.ordinal)
                                                         },
                                                         onImport = { activePage = Page.Sources },
+                                                        onWeek = { selectWeek(it); selectTab(HomeTab.Timetable.ordinal) },
                                                     )
                                                     HomeTab.Timetable -> if (tables != null) {
                                                         timetableState.SaveableStateProvider(table?.id ?: 0L) {
@@ -914,6 +925,7 @@ private fun ScheduleApp(
                                                             section = SettingsSection.entries[section],
                                                             options = options,
                                                             table = table,
+                                                            calendarExport = { table?.let { CalendarExport(it, courses, changes, study.exams) } },
                                                             updateChecking = updateChecking,
                                                             onCheckUpdate = { checkUpdate(true) },
                                                             onOptions = onOptions,
@@ -946,6 +958,8 @@ private fun ScheduleApp(
                                                 Page.Detail -> entry?.let { current ->
                                                     CourseDetail(current, table, changes,
                                                         study = study,
+                                                        now = now,
+                                                        onWeek = { selectWeek(it); selectTab(HomeTab.Timetable.ordinal); activePage = Page.Root },
                                                         openTask = { openStudy(false, it, current.course.id) },
                                                         openExam = { openStudy(true, it, current.course.id) },
                                                         onColorChange = { color ->

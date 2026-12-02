@@ -2,6 +2,8 @@
 
 package cn.ianzb.njuschedulex
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import androidx.compose.ui.platform.LocalResources
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -248,6 +250,7 @@ internal fun ImportPreview(
     var chosenWeeks by rememberSaveable { mutableStateOf(false) }
     var reviewedTerm by remember { mutableStateOf<String?>(null) }
     var existing by remember { mutableStateOf<Timetable?>(null) }
+    var beforeSync by remember { mutableStateOf<RuleSnapshot?>(null) }
     var changes by remember { mutableStateOf<List<ImportChange>>(emptyList()) }
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var decisions by remember { mutableStateOf<Map<Int, Set<CourseSyncField>>>(emptyMap()) }
@@ -270,6 +273,7 @@ internal fun ImportPreview(
         val normalized = term.trim()
         val (table, review) = repository.preview(sourceKey, normalized, imported.courses)
         existing = table
+        beforeSync = table?.let { repository.reminderSnapshot(it.id) }
         changes = review
         decisions = emptyMap()
         inspecting = null
@@ -295,6 +299,22 @@ internal fun ImportPreview(
     val added = changes.count { it.type == Change.New }
     val changed = changes.count { it.type == Change.Changed }
     val unchanged = changes.count { it.type == Change.Same }
+    val app = LocalContext.current.applicationContext as ScheduleApplication
+    val submitted = app.reminders.submittedAlarmTimes.collectAsStateWithLifecycle().value
+    val skipped = app.reminders.skippedRuns.collectAsStateWithLifecycle().value
+    val proposedMonday = parseMonday(monday)
+    val impact by produceState<SyncImpact?>(null, beforeSync, proposedMonday, totalWeeks, changes, selected, decisions, skipped) {
+        value = null
+        val original = beforeSync ?: return@produceState
+        val day = proposedMonday ?: return@produceState
+        val target = original.timetable.copy(firstMonday = day.toString(), totalWeeks = maxOf(totalWeeks, original.timetable.totalWeeks),
+            firstDayOffset = original.timetable.firstDayOffset.takeIf { day.toString() == original.timetable.firstMonday } ?: 0,
+            periods = imported.periods?.joinToString("\n") ?: original.timetable.periods)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            syncImpact(original.copy(skippedRuns = skipped), target, changes, selected, decisions,
+                java.time.Instant.now(), java.time.ZoneId.systemDefault(), strings)
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -333,6 +353,30 @@ internal fun ImportPreview(
             }
             if (reviewed) {
                 item { Description(strings.getString(R.string.import_change_counts, added, changed, missing, unchanged)) }
+                if (beforeSync != null && proposedMonday != null) item {
+                    Group(strings.getString(R.string.sync_impact_title)) {
+                        val preview = impact
+                        if (preview == null) Description(strings.getString(R.string.processing))
+                        else {
+                            Description(strings.getString(R.string.sync_impact_counts,
+                                preview.conflicts.size, preview.removedRuns.size, preview.addedRuns.size))
+                            preview.conflicts.take(5).forEach { (a, b) ->
+                                Description("${a.date} · ${a.lesson.slot.entry.course.name} / ${b.lesson.slot.entry.course.name}")
+                            }
+                            preview.removedRuns.take(3).forEach {
+                                Description("− ${eventSummary(it)} · ${it.rule.title(strings)}")
+                            }
+                            preview.addedRuns.take(3).forEach {
+                                Description("+ ${eventSummary(it)} · ${it.rule.title(strings)}")
+                            }
+                            val systemAlarms = preview.removedRuns.filter {
+                                it.rule.action == RuleKind.Alarm && it.trigger.toEpochMilli() in submitted
+                            }.distinctBy { it.trigger }
+                            if (systemAlarms.isNotEmpty()) Description(strings.getString(R.string.sync_impact_submitted,
+                                systemAlarms.size))
+                        }
+                    }
+                }
                 if (changes.any { row -> row.fieldChanges.any(CourseSyncChange::conflict) }) {
                     item { Description(strings.getString(R.string.import_conflict_help)) }
                 }

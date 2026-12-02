@@ -29,12 +29,17 @@ abstract class StudyWidgetProvider : AppWidgetProvider() {
 }
 
 class TodayWidgetProvider : StudyWidgetProvider()
+class TomorrowWidgetProvider : StudyWidgetProvider()
+class TwoDayWidgetProvider : StudyWidgetProvider()
+class WeekWidgetProvider : StudyWidgetProvider()
 class TasksWidgetProvider : StudyWidgetProvider()
 class ExamWidgetProvider : StudyWidgetProvider()
 
 internal object StudyWidgets {
     private const val COURSE_LIST = "course_list"
     const val COURSE_LIST_ACTION = "study." + COURSE_LIST
+    const val TIMETABLE_ACTION = "study.timetable"
+    const val TIMETABLE_DATE = "timetableDate"
 
     private data class Type(val titleRes: Int, val action: String, val provider: Class<out StudyWidgetProvider>)
     private val today = Type(R.string.widget_today, "today", TodayWidgetProvider::class.java)
@@ -58,11 +63,14 @@ internal object StudyWidgets {
         val strings = app.scheduleResources()
         val manager = AppWidgetManager.getInstance(app)
         val widgets = listOf(today, tasks, exam).associateWith { manager.getAppWidgetIds(ComponentName(app, it.provider)) }
+        val timetables = TimetableWidgetRange.entries.associateWith {
+            manager.getAppWidgetIds(ComponentName(app, it.provider))
+        }
         val alarm = app.getSystemService(AlarmManager::class.java)
         val refresh = PendingIntent.getBroadcast(app, 9184,
             Intent(app, TodayWidgetProvider::class.java).setAction("cn.ianzb.njuschedulex.WIDGET_REFRESH"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        if (widgets.values.all { it.isEmpty() }) {
+        if (widgets.values.all { it.isEmpty() } && timetables.values.all { it.isEmpty() }) {
             alarm.cancel(refresh)
             return@withLock
         }
@@ -75,7 +83,19 @@ internal object StudyWidgets {
         val lessons = state?.let { todayCourses(it.timetable, it.entries, it.changes, now) }.orEmpty()
         val nextExam = learning.exams.upcoming(now).firstOrNull()
         val items = learning.tasks.byDeadline().filterNot { it.completed }
+        for ((range, ids) in timetables) {
+            if (ids.isEmpty()) continue
+            val days = range.days(state, now.toLocalDate())
+            for (id in ids) {
+                val options = manager.getAppWidgetOptions(id)
+                val views = timetableWidgetViews(app, id, range, days, now, font, options,
+                    open(app, id, 0, Line("", "timetable"), days.first().date.toEpochDay()),
+                    open(app, id, 4, Line("", COURSE_LIST)))
+                manager.updateAppWidget(id, views)
+            }
+        }
         for ((type, ids) in widgets) {
+            if (ids.isEmpty()) continue
             val entries = when (type) {
                 today -> lessons.take(3).map { lesson ->
                     val ongoing = lesson.isInProgressAt(now.toLocalTime())
@@ -161,9 +181,10 @@ internal object StudyWidgets {
         alarm.set(AlarmManager.RTC, next, refresh)
     }
 
-    private fun open(app: Context, widget: Int, row: Int, line: Line): PendingIntent =
+    private fun open(app: Context, widget: Int, row: Int, line: Line, timetableDate: Long? = null): PendingIntent =
         PendingIntent.getActivity(app, widget * 8 + row, Intent(app, MainActivity::class.java)
             .setAction("study." + line.action).putExtra("studyId", line.id)
+            .apply { timetableDate?.let { putExtra(TIMETABLE_DATE, it) } }
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 }

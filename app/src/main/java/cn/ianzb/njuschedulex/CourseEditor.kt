@@ -57,11 +57,15 @@ internal fun CourseEditor(
     var name by remember { mutableStateOf(original.name) }
     var teacher by remember { mutableStateOf(original.teacher) }
     val presets = remember(table?.courseFields) { configuredCourseFields(table?.courseFields.orEmpty()) }
-    val initialFields = remember(entry, presets) { courseEditorFields(table, entry) }
+    val initialFields = remember(entry, presets) {
+        val items = entry?.itemsToBring().orEmpty()
+        val supplies = standardTimetableFields.single { it.id == SuppliesField }
+        courseEditorFields(table, entry) + listOfNotNull(
+            CourseFieldValue(supplies, items).takeIf { items.isNotEmpty() || presets.any { it.id == SuppliesField } },
+        )
+    }
     var fields by remember { mutableStateOf(initialFields) }
     var editField by remember { mutableStateOf<String?>(null) }
-    val originalSupplies = remember(entry) { encodeItems(entry?.itemsToBring().orEmpty()) }
-    var supplies by remember { mutableStateOf(originalSupplies) }
     var colorArgb by rememberSaveable { mutableStateOf(personal.colorArgb) }
     val automaticArgb = rememberSaveable { automaticCourseColor(original.id.takeIf { it != 0L } ?: kotlin.random.Random.nextLong()) }
     var meetings by remember { mutableStateOf(initialMeetings) }
@@ -74,23 +78,7 @@ internal fun CourseEditor(
     val draft = original.copy(name = name, teacher = teacher,
         sourceNotes = if (original.sourceKey != null) original.sourceNotes else sourceNotes?.values.orEmpty().joinToString("\n"))
     val fieldsChanged = fields != initialFields
-    val personalDraft = personal.copy(
-        textbooks = personal.textbooks.takeUnless { fieldsChanged }.orEmpty(),
-        notes = personal.notes.takeUnless { fieldsChanged }.orEmpty(), colorArgb = colorArgb,
-        supplies = if (fieldsChanged || supplies != originalSupplies) supplies else personal.supplies,
-        courseFieldValues = if (fieldsChanged || supplies != originalSupplies) {
-            val oldIds = decodeFieldValues(personal.courseFieldValues).mapTo(mutableSetOf(), { it.field.id })
-            val initialById = initialFields.associateBy { it.field.id }
-            val visible = fields.filter { item ->
-                item.values.isNotEmpty() || item.field.id in oldIds || item != initialById[item.field.id]
-            }
-            val legacyPlace = decodeFieldValues(personal.courseFieldValues).filter {
-                it.field.id == ExamPlaceField && !it.fromSchool
-            }
-            encodeFieldValues(visible + legacyPlace)
-        } else personal.courseFieldValues,
-    )
-    val dirty = draft != original || fieldsChanged || supplies != originalSupplies ||
+    val dirty = draft != original || fieldsChanged ||
         colorArgb != personal.colorArgb || meetings != initialMeetings
 
     fun modify(index: Int, changed: MeetingDraft) {
@@ -100,7 +88,8 @@ internal fun CourseEditor(
     fun save() {
         if (busy) return
         showErrors = true
-        val valid = meetings.mapNotNull(MeetingDraft::parsed)
+        val valid = if (entry != null && meetings == initialMeetings) entry.meetings
+            else meetings.mapNotNull(MeetingDraft::parsed)
         if (valid.size != meetings.size || name.isBlank()) return
         busy = true
         failure = false
@@ -108,7 +97,7 @@ internal fun CourseEditor(
             try {
                 onSave(
                     PlannedCourse(draft.copy(name = name.trim(), teacher = teacher.trim()), valid.distinct()),
-                    personalDraft,
+                    personal.withCourseFieldEdits(initialFields, fields).copy(colorArgb = colorArgb),
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -122,7 +111,8 @@ internal fun CourseEditor(
     RegisterEditorActions(dirty, busy, onSave = ::save)
 
     PageList {
-        val firstBadMeeting = if (showErrors && name.isNotBlank()) meetings.indexOfFirst { it.parsed() == null } else -1
+        val validateMeetings = showErrors && (entry == null || meetings != initialMeetings)
+        val firstBadMeeting = if (validateMeetings && name.isNotBlank()) meetings.indexOfFirst { it.parsed() == null } else -1
         if (failure) FormFields { EditorError(strings.getString(R.string.save_failed), reveal = true) }
         Group(strings.getString(R.string.course_information)) {
             CourseColorPreference(colorArgb, automaticArgb, enabled = !busy, showAutomaticSwatch = original.id != 0L) { colorArgb = it }
@@ -151,7 +141,7 @@ internal fun CourseEditor(
                         }
                     }
                     Input(strings.getString(R.string.location), meeting.place) { modify(index, meeting.copy(place = it)) }
-                    if (showErrors && meeting.parsed() == null) EditorError(strings.getString(R.string.select_one_week), reveal = index == firstBadMeeting)
+                    if (validateMeetings && meeting.parsed() == null) EditorError(strings.getString(R.string.select_one_week), reveal = index == firstBadMeeting)
                 }
                 ActionPreference(strings.getString(R.string.remove_session), MiuixIcons.Glass.Remove) {
                     meetings = meetings.filterIndexed { pos, _ -> pos != index }
@@ -160,9 +150,6 @@ internal fun CourseEditor(
         }
         PageAction(strings.getString(R.string.add_session), MiuixIcons.Glass.Add) {
             meetings = meetings + MeetingDraft(end = minOf(2, periodCount), weeks = weeks.toSet())
-        }
-        if (presets.any { it.id == SuppliesField } || originalSupplies.isNotBlank()) Group(strings.getString(R.string.items)) {
-            ItemsPreference(strings.getString(R.string.edit_items), supplies) { supplies = it }
         }
         val presetIds = presets.mapTo(mutableSetOf(), CourseField::id)
         PageAction(strings.getString(R.string.add_course_field), MiuixIcons.Glass.Add, enabled = !busy && fields.size < 100) {

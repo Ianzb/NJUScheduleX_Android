@@ -13,6 +13,35 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ScheduleDatabaseTest {
+    @Test fun itemsAndCustomFieldsPersistTogetherWhenCourseIsReloaded() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        try {
+            val repo = ScheduleRepository(db)
+            val table = Timetable(source = "", term = "Items", firstMonday = "2026-09-07")
+                .let { it.copy(id = repo.dao.insertTable(it)) }
+            val course = Course(tableId = table.id, name = "Course").let { it.copy(id = repo.dao.insertCourse(it)) }
+            val old = CourseFieldValue(CourseField(SuppliesField, "物品", true), listOf("旧物品"))
+            repo.dao.savePersonal(Personal(course.id, courseFieldValues = encodeFieldValues(listOf(old))))
+            suspend fun reload() = repo.dao.snapshot(table.id).single()
+            val items = old.copy(values = listOf("水杯"))
+            val extra = CourseFieldValue(CourseField("equipment-note", "实验须知", false), listOf("穿实验服"))
+            val draft = PlannedCourse(course, emptyList())
+            val changed = requireNotNull(reload().personal).withCourseFieldEdits(listOf(old), listOf(items, extra))
+            assertEquals(listOf("旧物品"), reload().itemsToBring())
+            repo.saveEdit(table, draft, changed)
+            assertEquals(listOf("水杯"), reload().itemsToBring())
+            assertEquals(listOf(extra), courseEditorFields(table, reload()))
+            val cleared = requireNotNull(reload().personal).withCourseFieldEdits(
+                listOf(items, extra), listOf(items.copy(values = emptyList()), extra))
+            repo.saveEdit(table, draft, cleared)
+            assertTrue(reload().itemsToBring().isEmpty())
+            assertEquals(listOf(extra), courseEditorFields(table, reload()))
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun removingPresetKeepsValuesUnlessErasingTheExactFieldId() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()

@@ -14,7 +14,6 @@ import java.time.temporal.ChronoUnit
 internal enum class RuleKind(val labelRes: Int) {
     Alarm(R.string.class_alarm),
     Reminder(R.string.standard_notification),
-    Checklist(R.string.packing_checklist),
     Live(R.string.live_notification),
     Quiet(R.string.class_quiet_rules),
     DoNotDisturb(R.string.class_quiet_rules),
@@ -22,6 +21,8 @@ internal enum class RuleKind(val labelRes: Int) {
 
     val controlsQuiet get() = this == Quiet || this == DoNotDisturb
 }
+
+private const val LegacyChecklist = "Checklist"
 
 @Entity(
     foreignKeys = [
@@ -45,16 +46,27 @@ data class CourseRule(
     @ColumnInfo(defaultValue = "''") val name: String = "",
     @ColumnInfo(defaultValue = "2147483647") val sortOrder: Int = Int.MAX_VALUE,
 ) {
-    internal val action: RuleKind get() = RuleKind.valueOf(kind)
+    internal val action: RuleKind get() = if (kind == LegacyChecklist) RuleKind.Reminder else RuleKind.valueOf(kind)
     internal fun title(strings: android.content.res.Resources): String = name.ifBlank { strings.getString(action.labelRes) }
     internal val options get() = AutomationOptions.decode(automation)
     fun minutesBefore(): Int =
         if (action == RuleKind.Alarm) prepMinutes + walkMinutes + bufferMinutes else leadMinutes
 
-    fun isValid(): Boolean = kind in RuleKind.entries.map { it.name } && name.length <= 60 && sortOrder >= 0 &&
+    fun isValid(): Boolean = (kind == LegacyChecklist || RuleKind.entries.any { it.name == kind }) &&
+        name.length <= 60 && sortOrder >= 0 &&
         leadMinutes in 0..1440 && prepMinutes in 0..1440 && walkMinutes in 0..1440 &&
         bufferMinutes in 0..1440 && prepMinutes + walkMinutes + bufferMinutes <= 1440 &&
         runCatching { options.validFor(action) }.getOrDefault(false)
+
+    internal fun withNotificationTemplate(strings: android.content.res.Resources? = null): CourseRule {
+        if (kind != LegacyChecklist) return this
+        val options = options
+        return copy(kind = RuleKind.Reminder.name,
+            message = (itemNames(message) + suppliesToken(strings)).joinToString("\n"),
+            automation = options.copy(
+                summaryRange = if (options.trigger.usesClock) SummaryRange.Today else SummaryRange.TriggerClass,
+            ).encode())
+    }
 }
 
 @Entity(
@@ -77,6 +89,7 @@ internal data class RuleSnapshot(
     val changes: List<ScheduleChange>,
     val study: StudySnapshot = StudySnapshot(),
     val islandPresets: Map<LivePhase, LiveText> = emptyMap(),
+    val skippedRuns: Set<String> = emptySet(),
 )
 
 internal data class CourseSlot(val entry: CourseEntry, val meeting: Meeting)
@@ -87,8 +100,8 @@ internal data class RuleEvent(
     val ends: Instant,
     val trigger: Instant,
     val summary: String? = null,
-    val checklistCourses: List<CourseEntry> = emptyList(),
     val summaryValues: Map<String, String> = emptyMap(),
+    val summaryCourses: List<String> = emptyList(),
 ) {
     val slot: CourseSlot get() = checkNotNull(courseSlot)
     val courseName get() = courseSlot?.entry?.course?.name
@@ -152,22 +165,21 @@ internal fun visibleSlots(
     }
 }
 
-internal fun packingItems(rule: CourseRule, entry: CourseEntry): List<String> =
-    distinctItems(itemNames(rule.message) + entry.itemsToBring())
+private fun suppliesToken(strings: android.content.res.Resources? = null): String =
+    SummaryField("preset:$SuppliesField", strings?.getString(R.string.items) ?: "物品", SummaryFieldGroup.Timetable)
+        .notificationToken(if (strings?.configuration?.locales?.get(0)?.language == "en") "summary" else "汇总")
 
-internal fun RuleEvent.packingItems(): List<String> =
-    if (courseSlot != null) packingItems(rule, courseSlot.entry)
-    else distinctItems(itemNames(rule.message) + checklistCourses.flatMap(CourseEntry::itemsToBring))
-
-internal fun draftFromLanguage(text: String, base: CourseRule, courseNames: List<CourseEntry>): CourseRule? {
+internal fun draftFromLanguage(
+    text: String, base: CourseRule, courseNames: List<CourseEntry>, strings: android.content.res.Resources? = null,
+): CourseRule? {
     val normalized = text.trim()
     if (normalized.isEmpty()) return null
     fun matches(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(normalized)
+    val wantsSupplies = matches("""清单|打包|\b(?:checklist|pack|packing)\b""")
     val kind = when {
         matches("""闹钟|叫醒|起床|\balarm\b|\bwake(?: me)?\b""") -> RuleKind.Alarm
-        matches("""清单|打包|\b(?:checklist|pack|packing)\b""") -> RuleKind.Checklist
         matches("""倒计时|实况|\b(?:countdown|live notification)\b""") -> RuleKind.Live
-        matches("""提醒|通知|\b(?:remind|reminder|notify|notification)\b""") -> RuleKind.Reminder
+        wantsSupplies || matches("""提醒|通知|\b(?:remind|reminder|notify|notification)\b""") -> RuleKind.Reminder
         else -> return null
     }
     fun minutes(key: String): Int? =
@@ -189,6 +201,15 @@ internal fun draftFromLanguage(text: String, base: CourseRule, courseNames: List
         }
     val explicitAlarmOffset = kind == RuleKind.Alarm && requestedOffset != null && prep == null && walk == null && buffer == null
     val firstClass = matches("""首节|第一节|首堂|\bfirst\b""")
+    val options = base.options
+    val trigger = when {
+        firstClass && matches("""上午|\bmorning\b""") -> RuleTrigger.FirstMorning
+        firstClass && matches("""下午|\bafternoon\b""") -> RuleTrigger.FirstAfternoon
+        firstClass -> RuleTrigger.FirstClass
+        matches("""最后一节|\blast\s+class\b""") -> RuleTrigger.LastClass
+        else -> options.trigger
+    }
+    val includeSupplies = wantsSupplies && kind == RuleKind.Reminder
     val revised = base.copy(
         courseId = matched?.course?.id ?: base.courseId,
         kind = kind.name,
@@ -196,14 +217,13 @@ internal fun draftFromLanguage(text: String, base: CourseRule, courseNames: List
         prepMinutes = prep ?: if (explicitAlarmOffset) offset else base.prepMinutes,
         walkMinutes = walk ?: if (explicitAlarmOffset) 0 else base.walkMinutes,
         bufferMinutes = buffer ?: if (explicitAlarmOffset) 0 else base.bufferMinutes,
-        message = body.ifBlank { base.message },
-        automation = base.options.copy(trigger = when {
-            firstClass && matches("""上午|\bmorning\b""") -> RuleTrigger.FirstMorning
-            firstClass && matches("""下午|\bafternoon\b""") -> RuleTrigger.FirstAfternoon
-            firstClass -> RuleTrigger.FirstClass
-            matches("""最后一节|\blast\s+class\b""") -> RuleTrigger.LastClass
-            else -> base.options.trigger
-        }).encode(),
+        message = if (includeSupplies) listOf(body, suppliesToken(strings)).filter(String::isNotBlank).joinToString("\n")
+            else body.ifBlank { base.message },
+        automation = options.copy(trigger = trigger,
+            summaryRange = if (includeSupplies) {
+                if (trigger.usesClock) SummaryRange.Today else SummaryRange.TriggerClass
+            } else options.summaryRange,
+        ).encode(),
     )
     return revised.takeIf(CourseRule::isValid)
 }

@@ -97,6 +97,21 @@ class BackupAndNotificationTest {
         assertEquals(3, params.getInt("protocol"))
         assertTrue(params.getBoolean("islandFirstFloat"))
         assertEquals("On lock screen", params.getString("aodTitle"))
+        val lockScreen = requireNotNull(notice.publicVersion)
+        val lockParams = org.json.JSONObject(lockScreen.extras.getString("miui.focus.param").orEmpty())
+            .getJSONObject("param_v2")
+        assertEquals(Notification.VISIBILITY_PRIVATE, notice.visibility)
+        assertEquals("On lock screen", lockParams.getString("aodTitle"))
+        assertEquals("On lock screen", lockParams.getJSONObject("baseInfo").getString("content"))
+        assertEquals(params.getJSONObject("param_island").getInt("islandTimeout"),
+            lockParams.getJSONObject("param_island").getInt("islandTimeout"))
+        assertTrue(lockScreen.extras.getBundle("miui.focus.pics")?.containsKey(lockParams.getString("aodPic")) == true)
+        assertFalse(lockScreen.extras.containsKey("miui.focus.actions"))
+        assertFalse(lockParams.has("hintInfo"))
+        assertNull(lockScreen.contentIntent)
+        val native = event.liveNotification(context, now, java.time.ZoneOffset.UTC, open, toggle,
+            LiveNotificationStyle.Native, canPromote = false)
+        assertFalse(requireNotNull(native.publicVersion).extras.containsKey("miui.focus.param"))
         assertEquals("Expanded", params.getJSONObject("baseInfo").getString("title"))
         assertEquals("Extra · 1–2 · More details\nPeriods 1–2\nLocation " + strings.getString(R.string.week_example_location),
             params.getJSONObject("baseInfo").getString("subContent"))

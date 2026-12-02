@@ -374,6 +374,8 @@ internal fun CourseDetail(
     table: Timetable?,
     changes: List<ScheduleChange>,
     study: StudySnapshot,
+    now: java.time.LocalDateTime,
+    onWeek: (Int) -> Unit,
     openTask: (Long) -> Unit,
     openExam: (Long) -> Unit,
     onColorChange: (Int?) -> Unit,
@@ -394,6 +396,8 @@ internal fun CourseDetail(
             strings.getString(R.string.course_field_summary_line, strings.getString(label), value)
         })
     }
+    if (table != null) SemesterProgress(table, listOf(entry), changes,
+        study.exams.filter { it.courseId == course.id }, now, onWeek)
     Group(strings.getString(R.string.class_sessions)) {
         if (entry.meetings.isEmpty()) Description(strings.getString(R.string.no_class_sessions))
         entry.meetings.forEach { meeting ->

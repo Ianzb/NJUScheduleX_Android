@@ -55,20 +55,18 @@ class ScheduleRulesTest {
             from, through, zone).isEmpty())
     }
 
-    @Test fun localDraftKeepsCourseAndTimeAndListMergesPersonalSupplies() {
+    @Test fun localDraftKeepsCourseAndTime() {
         val draft = requireNotNull(draftFromLanguage("微积分上课前 30 分钟提醒我带教材", alarm, listOf(entry)))
         assertEquals(RuleKind.Reminder, draft.action)
         assertEquals(4L, draft.courseId)
         assertEquals(30, draft.minutesBefore())
         assertEquals("带教材", draft.message)
-        assertEquals(listOf("教材", "水杯", "校园卡"), packingItems(alarm.copy(message = "教材,水杯"), entry))
     }
 
-    @Test fun manuallyEnteredPackingItemsPreservePunctuationAndMergeWithLegacyItems() {
+    @Test fun manuallyEnteredItemsPreservePunctuation() {
         val custom = "实验记录（A, B）"
         val encoded = encodeItems(listOf(custom, " 教材 ", custom, " "))
         assertEquals(listOf(custom, "教材"), itemNames(encoded))
-        assertEquals(listOf(custom, "教材", "校园卡"), packingItems(alarm.copy(message = encoded), entry))
         assertEquals("", encodeItems(emptyList()))
     }
 }

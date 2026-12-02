@@ -8,6 +8,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CourseFieldSummaryTest {
+    @Test fun editingAndClearingItemsReplaceLegacyStructuredValues() {
+        val legacy = CourseFieldValue(CourseField(SuppliesField, "携带物品", true), listOf("旧物品"))
+        val other = CourseFieldValue(CourseField("reading", "阅读", false), listOf("第一章"))
+        val course = entry(1, 1, "旧副本")
+        val stored = requireNotNull(course.personal).copy(courseFieldValues = encodeFieldValues(listOf(legacy, other)))
+        assertEquals(listOf("旧物品"), course.copy(personal = stored).itemsToBring())
+
+        val updated = stored.withEditedItems(encodeItems(listOf("实验手册（A, B）", "水杯")))
+        assertEquals(listOf("实验手册（A, B）", "水杯"), course.copy(personal = updated).itemsToBring())
+        assertEquals(listOf(other), decodeFieldValues(updated.courseFieldValues))
+        assertTrue(course.copy(personal = updated.withEditedItems("")).itemsToBring().isEmpty())
+    }
+
     private val table = Timetable(id = 1, source = "", term = "测试", firstMonday = "2026-09-07")
     private val rangeStart = Instant.parse("2026-09-07T00:00:00Z")
     private val rangeEnd = Instant.parse("2026-09-09T00:00:00Z")

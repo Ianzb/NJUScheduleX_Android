@@ -23,6 +23,8 @@ internal const val CLASS_LIVE = "class_live"
 private const val ISLAND_ICON = "miui.focus.pic_course"
 private const val EXPANDED_ICON = "miui.focus.pic_expanded"
 private const val ISLAND_ACTION = "miui.focus.action_course_quiet"
+private const val FOCUS_PARAM = "miui.focus.param"
+private const val FOCUS_PICS = "miui.focus.pics"
 private val livePlaceholder = Regex("""\{([^{}]+)\}""")
 internal enum class LivePlaceholder(val key: String, val chinese: String) {
     Course("course", "课名"), Start("start", "开始"), End("end", "结束"), Location("location", "教室"),
@@ -215,13 +217,32 @@ internal fun RuleEvent.liveNotification(
     val showIsland = style == LiveNotificationStyle.XiaomiIsland && now < chipEnd
     val promote = style == LiveNotificationStyle.Native && canPromote && now < chipEnd
     val chronometer = appearance.timer
-    val publicVersion = Notification.Builder(context, CLASS_LIVE)
-        .setSmallIcon(R.drawable.ic_class_notification).setContentTitle(strings.getString(R.string.live_notification)).setContentText(publicText).build()
+    val publicTitle = strings.getString(R.string.live_notification)
+    val publicBuilder = Notification.Builder(context, CLASS_LIVE)
+        .setSmallIcon(R.drawable.ic_class_notification).setContentTitle(publicTitle).setContentText(publicText)
+    if (showIsland) {
+        // SystemUI can render the public version on a secure lock screen. Give it
+        // its own focus payload with only the text intended for the lock screen.
+        val image = JSONObject().put("type", 1).put("pic", ISLAND_ICON)
+        val left = JSONObject().put("type", 1).put("picInfo", image)
+            .put("textInfo", JSONObject().put("title", publicText))
+        val island = JSONObject().put("islandProperty", 1)
+            .put("islandTimeout", Duration.between(now, chipEnd).seconds.coerceIn(1, 86400))
+            .put("bigIslandArea", JSONObject().put("imageTextInfoLeft", left))
+            .put("smallIslandArea", JSONObject().put("picInfo", image))
+        val params = focusParams(publicText).put("islandFirstFloat", false).put("enableFloat", false)
+            .put("baseInfo", JSONObject().put("type", 2).put("title", publicTitle).put("content", publicText))
+            .put("param_island", island)
+        publicBuilder.setOngoing(true).addExtras(Bundle().apply {
+            putString(FOCUS_PARAM, JSONObject().put("param_v2", params).toString())
+            putBundle(FOCUS_PICS, islandPictures(context))
+        })
+    }
     val builder = Notification.Builder(context, CLASS_LIVE)
         .setSmallIcon(R.drawable.ic_class_notification)
         .setContentTitle(title).setContentText(detail).setSubText(phaseLabel)
         .setStyle(Notification.BigTextStyle().bigText(detail))
-        .setContentIntent(open).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
+        .setContentIntent(open).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicBuilder.build())
         .setOnlyAlertOnce(true).setAutoCancel(false).setOngoing(showIsland || promote)
         .setWhen(chronometer.target.toEpochMilli()).setShowWhen(true).setUsesChronometer(true)
         .setChronometerCountDown(chronometer.countdown)
@@ -254,6 +275,14 @@ internal fun miuiFocusAllowed(context: Context): Boolean = runCatching {
             Bundle().apply { putString("package", context.packageName) },
         )?.getBoolean("canShowFocus", false) == true
 }.getOrDefault(false)
+
+private fun focusParams(publicText: String) = JSONObject().put("protocol", 3).put("business", "course_schedule")
+    .put("updatable", true).put("ticker", publicText).put("tickerPic", ISLAND_ICON)
+    .put("aodTitle", publicText).put("aodPic", ISLAND_ICON)
+
+private fun islandPictures(context: Context) = Bundle().apply {
+    putParcelable(ISLAND_ICON, Icon.createWithResource(context, R.drawable.ic_class_notification))
+}
 
 private fun focusExtras(
     context: Context,
@@ -293,10 +322,7 @@ private fun focusExtras(
     val island = JSONObject().put("islandProperty", 1)
         .put("islandTimeout", Duration.between(now, chipEnd).seconds.coerceIn(1, 86400))
         .put("bigIslandArea", bigIsland).put("smallIslandArea", JSONObject().put("picInfo", image()))
-    val params = JSONObject().put("protocol", 3).put("business", "course_schedule")
-        .put("updatable", true).put("islandFirstFloat", isTest).put("enableFloat", isTest)
-        .put("ticker", appearance.publicText).put("tickerPic", ISLAND_ICON)
-        .put("aodTitle", appearance.publicText).put("aodPic", ISLAND_ICON)
+    val params = focusParams(appearance.publicText).put("islandFirstFloat", isTest).put("enableFloat", isTest)
         .put("baseInfo", base).put("param_island", island)
     if (action != null) hint.put("actionInfo", JSONObject().put("action", ISLAND_ACTION).put("actionTitle", action.title.toString()))
     if (hint.length() > 1) params.put("hintInfo", hint)
@@ -312,9 +338,8 @@ private fun focusExtras(
         }
     }
     return Bundle().apply {
-        putString("miui.focus.param", JSONObject().put("param_v2", params).toString())
-        putBundle("miui.focus.pics", Bundle().apply {
-            putParcelable(ISLAND_ICON, Icon.createWithResource(context, R.drawable.ic_class_notification))
+        putString(FOCUS_PARAM, JSONObject().put("param_v2", params).toString())
+        putBundle(FOCUS_PICS, islandPictures(context).apply {
             if (appearance.expandedIcon == ExpandedIslandIcon.Course) {
                 val dot = Bitmap.createBitmap(88, 88, Bitmap.Config.ARGB_8888)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = appearance.courseAccentArgb }

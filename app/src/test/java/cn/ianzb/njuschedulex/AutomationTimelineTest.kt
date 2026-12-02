@@ -9,6 +9,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AutomationTimelineTest {
+    @Test fun simulationUsesExecutionDateForCrossMidnightRuns() {
+        val earlyTable = table.copy(periods = "00:10-01:00")
+        val notice = rule(1, RuleKind.Reminder, AutomationOptions(days = setOf(1)))
+        val snapshot = RuleSnapshot(earlyTable, listOf(entry(1, "早课", 1, 1)), listOf(notice), emptyList())
+        val run = eventsOnDate(snapshot, monday.minusDays(1), ZoneOffset.UTC).single()
+        assertEquals(Instant.parse("2026-09-06T23:55:00Z"), run.trigger)
+        assertTrue(eventsOnDate(snapshot, monday, ZoneOffset.UTC).isEmpty())
+
+        val midnight = snapshot.copy(rules = listOf(notice.copy(leadMinutes = 10)))
+        assertTrue(eventsOnDate(midnight, monday.minusDays(1), ZoneOffset.UTC).isEmpty())
+        assertEquals(monday.atStartOfDay().toInstant(ZoneOffset.UTC), eventsOnDate(midnight, monday, ZoneOffset.UTC).single().trigger)
+    }
+
+    @Test fun skippingAnOccurrenceLeavesOtherOccurrencesAndRulesIntact() {
+        val first = rule(1, RuleKind.Reminder, AutomationOptions())
+        val second = rule(2, RuleKind.Quiet, AutomationOptions())
+        val snapshot = RuleSnapshot(table, entries, listOf(first, second), emptyList())
+        val runs = buildEvents(snapshot, beforeTerm, end, ZoneOffset.UTC)
+        val skipped = runs.first { it.rule.id == first.id }
+        assertEquals(runs - skipped, buildEvents(snapshot.copy(skippedRuns = setOf(skipped.runKey())),
+            beforeTerm, end, ZoneOffset.UTC))
+    }
+
     @Test fun placeholderInsertsAtCursorAndReplacesSelection() {
         val cursor = androidx.compose.foundation.text.input.TextFieldState("A B", androidx.compose.ui.text.TextRange(2))
         cursor.insertTemplateToken("{course}")
@@ -63,11 +86,11 @@ class AutomationTimelineTest {
         assertEquals("周二课", events.single().courseName)
     }
 
-    @Test fun fixedClockRunsChecklistAndQuietAndFindsTheNextClassForLive() {
+    @Test fun fixedClockMigratesChecklistAndRunsQuietAndLive() {
         val mondayOptions = AutomationOptions(trigger = RuleTrigger.AtTimeOnClassDay, clock = LocalTime.of(7, 0),
             days = setOf(1), quietEnd = QuietEnd.AfterActivation, quietEndMinutes = 30)
         val quiet = rule(1, RuleKind.Quiet, mondayOptions)
-        val checklist = rule(2, RuleKind.Checklist, mondayOptions).copy(message = encodeItems(listOf("水杯")))
+        val checklist = rule(2, RuleKind.Reminder, mondayOptions).copy(kind = "Checklist", message = encodeItems(listOf("水杯")))
         val live = rule(3, RuleKind.Live, mondayOptions.copy(trigger = RuleTrigger.AtTimeOnFreeDay,
             days = setOf(7)))
         val supplies = entries.map { entry -> entry.copy(personal = Personal(entry.course.id, supplies = "课本")) }
@@ -75,8 +98,32 @@ class AutomationTimelineTest {
             beforeTerm, end, ZoneOffset.UTC)
         val quietEvent = events.single { it.rule.id == quiet.id }
         assertEquals(quietEvent.trigger.plusSeconds(1800), quietEvent.quietEnds(ZoneOffset.UTC))
-        assertEquals(listOf("水杯", "课本"), events.single { it.rule.id == checklist.id }.packingItems())
+        val migrated = events.single { it.rule.id == checklist.id }
+        assertEquals(RuleKind.Reminder.name, migrated.rule.kind)
+        assertEquals("水杯\n课本", migrated.summary)
         assertEquals("早课", events.single { it.rule.id == live.id }.courseName)
+    }
+
+    @Test fun notificationWindowIncludesOnlyClassesStartingWithinItsDuration() {
+        val options = AutomationOptions(trigger = RuleTrigger.AtTime, clock = LocalTime.NOON, days = setOf(1),
+            summaryRange = SummaryRange.AfterNotification, summaryHours = 3)
+        assertEquals(options, AutomationOptions.decode(options.encode()))
+        val token = summaryFieldChoices(table, entries).single { it.name == "课程名称" }.notificationToken()
+        val notification = rule(1, RuleKind.Reminder, options).copy(message = token)
+        val timedTable = table.copy(periods = "08:00-08:50\n09:00-09:50\n12:00-12:50\n13:00-13:50\n15:00-15:50")
+        val matches = listOf(entry(1, "早课", 1, 1), entry(2, "刚开始", 1, 3), entry(3, "到期边界", 1, 5))
+        val event = buildEvents(RuleSnapshot(timedTable, matches, listOf(notification), emptyList()),
+            beforeTerm, end, ZoneOffset.UTC).single()
+        assertEquals("刚开始", event.summary)
+    }
+
+    @Test fun classOrderAndLastAfternoonTriggersCanRunDifferentActions() {
+        val second = rule(1, RuleKind.Alarm, AutomationOptions(trigger = RuleTrigger.NthClass, classNumber = 2))
+        val lastAfternoon = rule(2, RuleKind.Quiet, AutomationOptions(trigger = RuleTrigger.LastAfternoon,
+            classStartFrom = LocalTime.NOON, classStartUntil = LocalTime.of(18, 0)))
+        val events = buildEvents(RuleSnapshot(table, entries, listOf(second, lastAfternoon), emptyList()), beforeTerm, end, ZoneOffset.UTC)
+        assertEquals("上午第二门", events.single { it.rule.id == second.id }.courseName)
+        assertEquals("下午课", events.single { it.rule.id == lastAfternoon.id }.courseName)
     }
 
     @Test fun courseTriggerCanSummarizeItemsAndRetainsTheSelectedTiming() {

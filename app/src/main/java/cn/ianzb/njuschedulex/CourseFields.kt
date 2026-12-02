@@ -98,6 +98,29 @@ internal fun CourseEntry.itemsToBring(): List<String> =
         ?.let(::distinctItems)
         ?: itemNames(personal?.supplies.orEmpty())
 
+internal fun Personal.withEditedItems(encodedItems: String): Personal {
+    val fields = decodeFieldValues(courseFieldValues)
+    val remaining = fields.filterNot { it.field.id == SuppliesField }
+    // Older records may contain a structured copy that takes precedence when reading.
+    return copy(supplies = encodedItems,
+        courseFieldValues = if (remaining.size == fields.size) courseFieldValues else encodeFieldValues(remaining))
+}
+
+internal fun Personal.withCourseFieldEdits(initial: List<CourseFieldValue>, edited: List<CourseFieldValue>): Personal {
+    if (initial == edited) return this
+    val stored = decodeFieldValues(courseFieldValues)
+    val storedIds = stored.mapTo(mutableSetOf()) { it.field.id }
+    val initialById = initial.associateBy { it.field.id }
+    val visible = edited.filter { item ->
+        item.field.id != SuppliesField &&
+            (item.values.isNotEmpty() || item.field.id in storedIds || item != initialById[item.field.id])
+    }
+    val hidden = stored.filter { it.field.id == SuppliesField || (it.field.id == ExamPlaceField && !it.fromSchool) }
+    val draft = copy(textbooks = "", notes = "", courseFieldValues = encodeFieldValues(visible + hidden))
+    val items = edited.firstOrNull { it.field.id == SuppliesField }
+    return if (initialById[SuppliesField] == items) draft else draft.withEditedItems(encodeItems(items?.values.orEmpty()))
+}
+
 internal fun CourseEntry.effectiveExamInfo(): Course {
     val fields = decodeFieldValues(personal?.courseFieldValues.orEmpty()).associateBy { it.field.id }
     return course.copy(

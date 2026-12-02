@@ -389,6 +389,7 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
         dao.savePersonal(personal.copy(colorArgb = colorArgb))
     }
 
+
     internal suspend fun saveEditedRule(rule: CourseRule) = db.withTransaction {
         if (rule.id == 0L) dao.saveRule(rule)
         else {
@@ -621,7 +622,11 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
             val merged = personal?.copy(courseId = old.course.id)
             val fieldsChanged = merged != old.personal
             val scheduleChanged = old.meetings.map(Meeting::withoutIds).toSet() != meetings.map(Meeting::withoutIds).toSet()
-            val courseChanged = updated.copy(sourceSnapshot = old.course.sourceSnapshot) != old.course || scheduleChanged
+            if (scheduleChanged) {
+                unmatched++
+                continue
+            }
+            val courseChanged = updated.copy(sourceSnapshot = old.course.sourceSnapshot) != old.course
             if (courseChanged || updated.sourceSnapshot != old.course.sourceSnapshot) writeCourse(updated, meetings)
             if (merged != null && fieldsChanged) dao.savePersonal(merged)
             if (updated.examTime != old.course.examTime || updated.examPlace != old.course.examPlace) {

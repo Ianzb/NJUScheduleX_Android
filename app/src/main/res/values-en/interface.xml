@@ -62,7 +62,17 @@
     <string name="choose_time">Select a time</string>
     <string name="choose_week">Select a week</string>
     <string name="class_alarm">Class alarm</string>
-    <string name="class_date_range">Class date range</string>
+    <string name="class_date_range">Classes to summarize</string>
+    <string name="summary_after_notification">Time window after notification</string>
+    <string name="summary_trigger_class">Class that triggers the notification</string>
+    <string name="summary_hours">Time window</string>
+    <plurals name="summary_hour_count"><item quantity="one">%d hour</item><item quantity="other">%d hours</item></plurals>
+    <string name="trigger_last_morning">Last morning class</string>
+    <string name="trigger_last_afternoon">Last afternoon class</string>
+    <string name="trigger_nth_class">Class by daily order</string>
+    <string name="trigger_class_number">Class number of the day</string>
+    <string name="rule_class_time_window">Filter by class start time</string>
+    <string name="rule_class_time_invalid">The end time must be later than the start time.</string>
     <string name="class_ended_prefix">"Ended · "</string>
     <string name="class_has_ended">Class has ended</string>
     <string name="class_in_progress_prefix">"In progress · "</string>
@@ -129,7 +139,6 @@
     <string name="edit_course">Edit course</string>
     <string name="edit_phase_template">Edit template: %1$s</string>
     <string name="edit_rule">Edit rule</string>
-    <string name="empty_packing_checklist">The packing checklist is empty.</string>
     <string name="empty_value">Not entered</string>
     <string name="enable_rule">Enable rule</string>
     <string name="end_after_start">The end time must be after the start time.</string>
@@ -180,7 +189,7 @@
     <string name="instructor">Instructor</string>
     <string name="invalid_due_time">Select a valid due date and time.</string>
     <string name="invalid_reminder_minutes">Enter 0–10,080 minutes.</string>
-    <string name="invalid_rule_sentence">Describe an alarm, reminder, checklist, or live notification.</string>
+    <string name="invalid_rule_sentence">Describe an alarm, reminder, or live notification.</string>
     <string name="invalid_rule_time">Check the action timing. The offset can be up to 24 hours.</string>
     <string name="item_name">Item name</string>
     <string name="enter_items">Enter items one at a time</string>
@@ -228,7 +237,6 @@
     <string name="new_rule_from_template">Create from template</string>
     <string name="new_school_value">New school value: %1$s</string>
     <string name="next_alarm">Next alarm</string>
-    <string name="next_class_checklist">Next class checklist</string>
     <string name="next_day">Next day</string>
     <string name="next_days">Number of days from today</string>
     <string name="next_run">Next run</string>
@@ -272,7 +280,6 @@
     <string name="original_week">Original week</string>
     <string name="other_periods">Other periods</string>
     <string name="overdue">Overdue</string>
-    <string name="packing_checklist">Packing checklist</string>
     <string name="past_exams">Past exams</string>
     <string name="period_number">Period %1$d</string>
     <string name="period_range">Periods %1$d–%2$d</string>

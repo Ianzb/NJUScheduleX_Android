@@ -39,6 +39,7 @@ internal fun SettingsPage(
     section: SettingsSection,
     options: AppOptions,
     table: Timetable?,
+    calendarExport: @Composable () -> Unit,
     updateChecking: Boolean,
     onCheckUpdate: () -> Unit,
     onOptions: (AppOptions) -> Unit,
@@ -190,6 +191,9 @@ internal fun SettingsPage(
             SettingsRow(R.string.import_table) {
                 ArrowPreference(title = stringResource(R.string.import_table), onClick = onImport)
             },
+        )
+        if (section == SettingsSection.Timetable && table != null) settingsGroup(R.string.calendar_export_group,
+            SettingsRow(R.string.calendar_export) { calendarExport() },
         )
         if (section == SettingsSection.Timetable && table?.source?.isNotBlank() == true) {
             settingsGroup(R.string.school_sync_group,
