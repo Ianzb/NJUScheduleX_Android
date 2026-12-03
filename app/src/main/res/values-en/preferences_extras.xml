@@ -1,0 +1,30 @@
+<resources>
+    <string name="webdav_settings_backup">WebDAV settings backup</string>
+    <string name="webdav_help">Back up application settings to an existing HTTPS WebDAV folder.</string>
+    <string name="webdav_folder">HTTPS folder URL</string>
+    <string name="webdav_username">Username (optional)</string>
+    <string name="webdav_password">Password or app password</string>
+    <string name="webdav_upload">Back up</string>
+    <string name="webdav_restore">Restore</string>
+    <string name="webdav_confirm_upload">Upload current settings and replace the previous WebDAV backup?</string>
+    <string name="webdav_confirm_restore">Replace the current application settings with the WebDAV backup?</string>
+    <string name="webdav_address_invalid">Enter an HTTPS WebDAV folder URL without credentials or query parameters.</string>
+    <string name="webdav_saved">Settings backed up to WebDAV.</string>
+    <string name="webdav_restored">Settings restored from WebDAV.</string>
+    <string name="webdav_access_denied">Access denied. Check the username, password and folder permissions.</string>
+    <string name="webdav_folder_missing">The WebDAV folder does not exist.</string>
+    <string name="webdav_backup_missing">No settings backup was found in this folder.</string>
+    <string name="webdav_failed">The WebDAV operation failed. Check the connection, address and backup format.</string>
+    <string name="dnd_access_instructions">Find NJUScheduleX in the system list and allow Do Not Disturb access.</string>
+    <string name="collapse_automation_runs">Hide remaining runs</string>
+    <string name="monet_custom_color">Monet theme color</string>
+    <string name="custom_background">Custom background</string>
+    <string name="background_select">Choose image</string>
+    <string name="background_remove">Remove image</string>
+    <string name="background_opacity">Image opacity</string>
+    <string name="background_blur">Image blur</string>
+    <string name="background_open_failed">Could not access the selected image.</string>
+    <string name="about_author">Author</string>
+    <string name="about_contributors">Contributors</string>
+    <string name="live_test_leave_app">Return to the home screen or switch to another app to see the live notification.</string>
+</resources>

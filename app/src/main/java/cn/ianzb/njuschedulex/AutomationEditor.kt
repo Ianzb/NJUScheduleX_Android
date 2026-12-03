@@ -126,8 +126,14 @@ internal fun RuleEditor(
                 change(options.copy(classNumber = it))
             }
         }
-        val weekdays = strings.weekdays()
-        MultiChoicePreference(strings.getString(R.string.weekday), weekdays, options.days, strings.getString(R.string.any)) { change(options.copy(days = it)) }
+        FormFields {
+            SmallTitle(listOfNotNull(strings.getString(R.string.weekday),
+                strings.getString(R.string.any).takeIf { options.days.isEmpty() }).joinToString(" · "))
+            ScheduleSelectionButtons(1..7, options.days,
+                { strings.weekday(it, java.time.format.TextStyle.NARROW) }, { strings.weekday(it) }) { day ->
+                change(options.copy(days = if (day in options.days) options.days - day else options.days + day))
+            }
+        }
     }
     ExpandablePreference(strings.getString(R.string.more_conditions), advanced, { advanced = !advanced },
         modifier = Modifier.padding(horizontal = SchedulePageMargin).padding(bottom = ControlSpacing)) {

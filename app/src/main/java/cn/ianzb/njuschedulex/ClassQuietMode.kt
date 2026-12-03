@@ -36,6 +36,14 @@ internal enum class ClassQuietControl(val labelRes: Int, val startLabel: Int, va
 internal fun Context.hasClassQuietAccess() =
     getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
 
+internal const val OPEN_QUIET_ACCESS = "cn.ianzb.njuschedulex.OPEN_QUIET_ACCESS"
+
+internal fun Context.openClassQuietAccess() {
+    android.widget.Toast.makeText(this, scheduleResources().getString(R.string.dnd_access_instructions),
+        android.widget.Toast.LENGTH_LONG).show()
+    runCatching { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+}
+
 @Composable
 internal fun rememberClassQuietAccess(): Boolean {
     val context = LocalContext.current

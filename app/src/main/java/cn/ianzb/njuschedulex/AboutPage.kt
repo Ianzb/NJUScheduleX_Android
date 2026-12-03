@@ -125,6 +125,10 @@ internal fun AboutPage(
                         }
                         GlassCard(Modifier.fillMaxWidth()) {
                             val sourceCodeUrl = strings.getString(R.string.about_source_code_url)
+                            ArrowPreference(title = strings.getString(R.string.about_author), summary = "Ianzb",
+                                onClick = { runCatching { uriHandler.openUri("https://github.com/Ianzb") } })
+                            ArrowPreference(title = strings.getString(R.string.about_contributors),
+                                onClick = { runCatching { uriHandler.openUri("$sourceCodeUrl/graphs/contributors") } })
                             ArrowPreference(title = strings.getString(R.string.about_source_code),
                                 summary = sourceCodeUrl, onClick = { runCatching { uriHandler.openUri(sourceCodeUrl) } })
                         }

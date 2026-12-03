@@ -129,7 +129,7 @@ jobs:
           }
         shell: pwsh
 
-      - name: 校验签名并生成 SHA-256
+      - name: 校验 APK 签名
         run: |
           apk="${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk"
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -138,7 +138,6 @@ jobs:
             apksigner="$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           fi
           "$apksigner" verify "$apk"
-          sha256sum "$apk" > "$apk.sha256"
 
       - name: 提交版本更新
         if: steps.update_version.outputs.version_changed == 'true'
@@ -232,28 +231,12 @@ jobs:
         shell: pwsh
 
       - name: 发布 GitHub Release
-        id: github_release
         uses: softprops/action-gh-release@v3
         with:
           name: ${{ steps.update_version.outputs.final_version }}
           tag_name: ${{ steps.update_version.outputs.final_version }}
-          files: |
-            ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk
-            ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk.sha256
+          files: ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk
           body_path: ${{ steps.notes.outputs.notes_path }}
           token: ${{ secrets.GITHUB_TOKEN }}
           draft: false
           prerelease: false
-
-      - name: 上传构建产物
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}
-          path: |
-            ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk
-            ${{ env.PROGRAM_NAME }}_${{ steps.update_version.outputs.final_version }}.apk.sha256
-          retention-days: 30
-
-      - name: 显示构建信息
-        run: Write-Host "Release ${{ steps.update_version.outputs.final_version }} 已发布"
-        shell: pwsh

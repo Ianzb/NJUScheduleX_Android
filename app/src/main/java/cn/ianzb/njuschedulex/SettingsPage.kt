@@ -2,8 +2,6 @@
 package cn.ianzb.njuschedulex
 
 import android.widget.Toast
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
@@ -117,6 +115,11 @@ internal fun SettingsPage(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = padding.calculateTopPadding() + 6.dp, bottom = padding.calculateBottomPadding() + 6.dp),
     ) {
+        if (section == SettingsSection.Automation && !quietAccess) item(key = "dnd_access_banner") {
+            PermissionBanner(stringResource(R.string.allow_dnd), stringResource(R.string.allow_dnd_summary)) {
+                context.openClassQuietAccess()
+            }
+        }
         if (section == SettingsSection.General) settingsGroup(R.string.settings_interface,
             SettingsRow(R.string.theme_mode) {
                 SettingsDropdown(
@@ -126,6 +129,13 @@ internal fun SettingsPage(
                     options.appearance.ordinal,
                 ) { onOptions(options.copy(appearance = Appearance.entries[it])) }
             },
+            if (options.appearance in listOf(Appearance.Dynamic, Appearance.DynamicLight, Appearance.DynamicDark))
+                SettingsRow(R.string.monet_custom_color) {
+                    CourseColorPreference(options.monetColor, 0xFF6750A4.toInt(), titleRes = R.string.monet_custom_color) {
+                        onOptions(options.copy(monetColor = it))
+                    }
+                } else null,
+            SettingsRow(R.string.custom_background) { BackgroundPreference() },
             SettingsRow(R.string.bottom_bar_style) {
                 SettingsDropdown(R.string.bottom_bar_style, listOf(R.string.bottom_bar_style_hyperos, R.string.bottom_bar_style_ios),
                     if (options.liquidDock) 1 else 0, R.string.bottom_bar_style_summary,
@@ -265,10 +275,6 @@ internal fun SettingsPage(
                     options.classQuietControl.ordinal, R.string.class_quiet_control_summary,
                 ) { onOptions(options.copy(classQuietControl = ClassQuietControl.entries[it])) }
             },
-            if (!quietAccess) SettingsRow(R.string.allow_dnd) {
-                ArrowPreference(title = stringResource(R.string.allow_dnd), summary = stringResource(R.string.allow_dnd_summary),
-                    onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) } })
-            } else null,
         )
         if (section == SettingsSection.Automation) settingsGroup(R.string.live_notification_settings,
             SettingsRow(R.string.live_notification_style) {
@@ -311,6 +317,7 @@ internal fun SettingsPage(
                 ArrowPreference(title = stringResource(R.string.backup_title), summary = stringResource(R.string.backup_summary),
                     onClick = onBackup)
             },
+            SettingsRow(R.string.webdav_settings_backup) { WebDavSettingsBackup(options, onOptions) },
         )
         if (section == SettingsSection.App) settingsGroup(R.string.settings_update,
             SettingsRow(R.string.check_update_on_launch) {

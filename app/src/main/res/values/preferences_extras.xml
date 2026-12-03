@@ -1,0 +1,30 @@
+<resources>
+    <string name="webdav_settings_backup">WebDAV 配置备份</string>
+    <string name="webdav_help">将应用配置备份到已有的 HTTPS WebDAV 目录。</string>
+    <string name="webdav_folder">HTTPS 目录地址</string>
+    <string name="webdav_username">用户名（可选）</string>
+    <string name="webdav_password">密码或应用专用密码</string>
+    <string name="webdav_upload">备份</string>
+    <string name="webdav_restore">恢复</string>
+    <string name="webdav_confirm_upload">上传当前应用配置并覆盖服务器上的上一份备份？</string>
+    <string name="webdav_confirm_restore">用 WebDAV 备份替换当前应用配置？</string>
+    <string name="webdav_address_invalid">请输入不带账号或查询参数的 HTTPS WebDAV 目录地址。</string>
+    <string name="webdav_saved">已将应用配置备份到 WebDAV。</string>
+    <string name="webdav_restored">已从 WebDAV 恢复应用配置。</string>
+    <string name="webdav_access_denied">访问被拒绝，请检查账号、密码和目录权限。</string>
+    <string name="webdav_folder_missing">服务器上没有这个目录。</string>
+    <string name="webdav_backup_missing">此目录中没有找到应用配置备份。</string>
+    <string name="webdav_failed">WebDAV 操作失败，请检查网络、目录地址和备份格式。</string>
+    <string name="dnd_access_instructions">请在系统列表中找到 NJUScheduleX，打开免打扰访问权限。</string>
+    <string name="collapse_automation_runs">收起其余执行安排</string>
+    <string name="monet_custom_color">莫奈主题色</string>
+    <string name="custom_background">自选背景</string>
+    <string name="background_select">选择图片</string>
+    <string name="background_remove">移除图片</string>
+    <string name="background_opacity">图片不透明度</string>
+    <string name="background_blur">图片模糊强度</string>
+    <string name="background_open_failed">无法读取所选图片。</string>
+    <string name="about_author">作者</string>
+    <string name="about_contributors">贡献者</string>
+    <string name="live_test_leave_app">返回桌面或切换到其他应用，即可查看实时通知。</string>
+</resources>

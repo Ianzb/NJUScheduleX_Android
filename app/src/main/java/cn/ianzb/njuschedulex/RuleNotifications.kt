@@ -14,7 +14,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import android.net.Uri
-import android.provider.Settings
 import androidx.room.Room
 import java.time.Duration
 import java.time.Instant
@@ -497,7 +496,8 @@ internal class RuleNotifications(
             .setData(Uri.Builder().scheme("njuschedulex").authority("class-quiet").appendPath(key).build())
         val granted = context.hasClassQuietAccess()
         val pending = if (granted) PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        else PendingIntent.getActivity(context, 0, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+        else PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
+            .setAction(OPEN_QUIET_ACCESS).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE)
         val label = strings.getString(if (granted) classQuietControl().actionLabel(quiet) else R.string.island_authorize_quiet)
         return Notification.Action.Builder(null, label, pending).build()

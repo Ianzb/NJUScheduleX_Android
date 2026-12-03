@@ -107,7 +107,6 @@ internal fun StudyTaskEditor(
     var invalidField by remember { mutableStateOf<String?>(null) }
     action.error?.let { FormFields { EditorError(it) } }
     Group(strings.getString(R.string.task_details)) {
-        LinkedCourse(courses, course) { course = it }
         FormFields {
             Input(strings.getString(R.string.title), title) { title = it; invalidField = null }
             if (invalidField == "title") EditorError(strings.getString(R.string.enter_title))
@@ -115,6 +114,7 @@ internal fun StudyTaskEditor(
             Input(strings.getString(R.string.reminder_minutes), reminder) { reminder = it; invalidField = null }
             if (invalidField == "reminder") EditorError(strings.getString(R.string.task_reminder_invalid))
         }
+        LinkedCourse(courses, course) { course = it }
         DateTimePreferences(due.dateTimeOrNull(), optional = true) {
             due = it?.toString().orEmpty()
             invalidField = null

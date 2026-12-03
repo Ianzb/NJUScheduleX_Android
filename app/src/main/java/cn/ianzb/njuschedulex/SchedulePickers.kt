@@ -32,16 +32,26 @@ internal fun WeekButtons(weeks: IntRange, selectedWeeks: Set<Int>, onToggle: (In
     val strings = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(strings.getString(R.string.class_weeks), style = MiuixTheme.textStyles.body2)
+        ScheduleSelectionButtons(weeks, selectedWeeks, Int::toString,
+            { strings.getString(R.string.week_number, it) }, onToggle)
+        if (weeks.count() > 7) Text(strings.getString(R.string.swipe_to_see_weeks), style = MiuixTheme.textStyles.footnote1)
+    }
+}
+
+@Composable
+internal fun ScheduleSelectionButtons(
+    values: IntRange, selection: Set<Int>, label: (Int) -> String, description: (Int) -> String, onToggle: (Int) -> Unit,
+) {
         Row(
             Modifier.fillMaxWidth().claimPagerSwipe().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            weeks.forEach { week ->
-                val active = week in selectedWeeks
+            values.forEach { value ->
+                val active = value in selection
                 TextButton(
-                    week.toString(), { onToggle(week) },
+                    label(value), { onToggle(value) },
                     modifier = Modifier.semantics {
-                        contentDescription = strings.getString(R.string.week_number, week)
+                        contentDescription = description(value)
                         selected = active
                     },
                     minWidth = 44.dp, minHeight = 44.dp, insideMargin = PaddingValues(8.dp),
@@ -49,8 +59,6 @@ internal fun WeekButtons(weeks: IntRange, selectedWeeks: Set<Int>, onToggle: (In
                 )
             }
         }
-        if (weeks.count() > 7) Text(strings.getString(R.string.swipe_to_see_weeks), style = MiuixTheme.textStyles.footnote1)
-    }
 }
 
 @Composable

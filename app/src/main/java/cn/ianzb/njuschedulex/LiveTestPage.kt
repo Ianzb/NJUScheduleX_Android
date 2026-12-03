@@ -203,6 +203,7 @@ internal fun LiveTestPage(
             }
         }
     }
+    if (sent) Description(stringResource(R.string.live_test_leave_app))
     when (feedback) {
         R.string.live_test_failed, R.string.live_notification_test_permission -> FormFields { EditorError(stringResource(feedback)) }
         0 -> Unit

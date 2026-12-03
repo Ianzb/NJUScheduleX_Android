@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun AdvancedSettingsPage() = PageList {
@@ -77,9 +79,8 @@ internal fun AdvancedSettingsPage() = PageList {
         }
     }
 
-    Group(stringResource(R.string.advanced_access)) {
         if (!inOwnerProfile) Description(stringResource(R.string.advanced_owner_only))
-        ArrowPreference(title = "Shizuku / Sui",
+        PermissionBanner(title = "Shizuku / Sui",
             summary = stringResource(if (shizuku) R.string.advanced_authorized else R.string.advanced_shizuku_summary),
             enabled = inOwnerProfile && !busy, onClick = {
                 feedback = 0
@@ -89,7 +90,7 @@ internal fun AdvancedSettingsPage() = PageList {
                     Shizuku.requestPermission(724)
                 }.onFailure { feedback = R.string.advanced_shizuku_unavailable }
             })
-        if (isXiaomiDevice()) ArrowPreference(title = stringResource(R.string.advanced_root),
+        if (isXiaomiDevice()) PermissionBanner(title = stringResource(R.string.advanced_root),
             summary = stringResource(R.string.advanced_root_summary), enabled = inOwnerProfile && !busy,
             onClick = {
                 busy = true
@@ -104,25 +105,13 @@ internal fun AdvancedSettingsPage() = PageList {
                     }
                 }
             })
-        Description(stringResource(R.string.advanced_selected, when (backend) {
-            AdvancedBackend.None -> stringResource(R.string.advanced_system_access)
-            AdvancedBackend.Shizuku -> "Shizuku / Sui"
-            AdvancedBackend.Root -> stringResource(R.string.advanced_root)
-        }))
-        if (backend != AdvancedBackend.None) {
-            ArrowPreference(title = stringResource(R.string.advanced_disconnect), enabled = !busy,
-                onClick = { feedback = 0; select(AdvancedBackend.None) })
-        }
-        if (feedback != 0) Description(stringResource(feedback))
-    }
-    Group(stringResource(R.string.class_quiet_rules)) {
-        ArrowPreference(
-            title = stringResource(if (quietAccess) R.string.advanced_quiet_granted else R.string.advanced_quiet_grant),
-            summary = if (quietAccess) null else stringResource(R.string.advanced_quiet_summary),
-            enabled = !quietAccess && !busy,
+    if (!quietAccess) PermissionBanner(
+            title = stringResource(R.string.advanced_quiet_grant),
+            summary = stringResource(R.string.advanced_quiet_summary),
+            enabled = !busy,
             onClick = {
                 if (backend == AdvancedBackend.None) {
-                    runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                    context.openClassQuietAccess()
                 } else {
                     busy = true
                     scope.launch {
@@ -140,6 +129,49 @@ internal fun AdvancedSettingsPage() = PageList {
                 }
             },
         )
+    if (!exact) PermissionBanner(title = stringResource(R.string.advanced_exact),
+            onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri)) }
+            })
+    PermissionBanner(title = stringResource(R.string.advanced_battery),
+            summary = stringResource(if (exempt) R.string.advanced_battery_exempt else R.string.advanced_battery_restricted),
+            enabled = !busy, onClick = {
+                if (backend == AdvancedBackend.None) {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                } else {
+                    busy = true
+                    val requested = !exempt
+                    scope.launch {
+                        try {
+                            context.setBatteryExemption(requested)
+                            exempt = power.isIgnoringBatteryOptimizations(context.packageName)
+                            feedback = if (exempt == requested) 0 else R.string.advanced_change_failed
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            })
+    if (isXiaomiDevice() && !islandAllowed) {
+        PermissionBanner(title = stringResource(R.string.advanced_island_settings),
+            summary = stringResource(if (islandAllowed) R.string.advanced_island_available else R.string.advanced_island_unavailable),
+            onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+            })
+    }
+    Group(stringResource(R.string.advanced_access)) {
+        Description(stringResource(R.string.advanced_selected, when (backend) {
+            AdvancedBackend.None -> stringResource(R.string.advanced_system_access)
+            AdvancedBackend.Shizuku -> "Shizuku / Sui"
+            AdvancedBackend.Root -> stringResource(R.string.advanced_root)
+        }))
+        if (backend != AdvancedBackend.None) {
+            ArrowPreference(title = stringResource(R.string.advanced_disconnect), enabled = !busy,
+                titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
+                onClick = { feedback = 0; select(AdvancedBackend.None) })
+        }
+        if (feedback != 0) Description(stringResource(feedback))
     }
     Group(stringResource(R.string.advanced_background)) {
         SwitchPreference(title = stringResource(R.string.advanced_resident),
@@ -171,36 +203,5 @@ internal fun AdvancedSettingsPage() = PageList {
             Description(stringResource(R.string.advanced_last_restored,
                 formatAutomationTime(java.time.Instant.ofEpochMilli(lastRestored))))
         }
-        ArrowPreference(title = stringResource(if (exact) R.string.advanced_exact_granted else R.string.advanced_exact),
-            onClick = {
-                runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri)) }
-            })
-        ArrowPreference(title = stringResource(R.string.advanced_battery),
-            summary = stringResource(if (exempt) R.string.advanced_battery_exempt else R.string.advanced_battery_restricted),
-            enabled = !busy, onClick = {
-                if (backend == AdvancedBackend.None) {
-                    runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-                } else {
-                    busy = true
-                    val requested = !exempt
-                    scope.launch {
-                        try {
-                            context.setBatteryExemption(requested)
-                            exempt = power.isIgnoringBatteryOptimizations(context.packageName)
-                            feedback = if (exempt == requested) 0 else R.string.advanced_change_failed
-                        } finally {
-                            busy = false
-                        }
-                    }
-                }
-            })
-    }
-    if (isXiaomiDevice()) Group(stringResource(R.string.live_notification_xiaomi)) {
-        ArrowPreference(title = stringResource(R.string.advanced_island_settings),
-            summary = stringResource(if (islandAllowed) R.string.advanced_island_available else R.string.advanced_island_unavailable),
-            onClick = {
-                runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
-            })
     }
 }

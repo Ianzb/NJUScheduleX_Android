@@ -67,6 +67,7 @@ internal fun RulesPage(
     onImport: () -> Unit,
 ) = PageList {
     val strings = LocalResources.current
+    RulePermissions()
     if (table == null) {
         Group(strings.getString(R.string.course_rules)) {
             ArrowPreference(title = strings.getString(R.string.import_timetable_first), onClick = onImport)
@@ -84,7 +85,6 @@ internal fun RulesPage(
         ChoiceDialog(strings.getString(R.string.choose_rule_template), templates.map { strings.getString(it.titleRes) },
             { choosing = false }, show, finish) { onAdd(templates[it]) }
     }
-    RulePermissions()
     RuleCards(rules, entries, onEdit, onToggle, onReorder)
     UpcomingAutomation(RuleSnapshot(table, entries, rules, changes, study), alarmMode, onEdit)
 }
@@ -222,21 +222,17 @@ internal fun RulePermissions() {
     }
     val exact = remember(statusRefresh) { context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms() }
     val quiet = rememberClassQuietAccess()
-    if (!notificationGranted || !exact || !quiet) {
-        Group(strings.getString(R.string.notification_permissions)) {
-            if (!notificationGranted) {
-                ArrowPreference(title = strings.getString(R.string.allow_notifications), summary = strings.getString(R.string.allow_notifications_summary), onClick = {
-                    notifier.launch(Manifest.permission.POST_NOTIFICATIONS)
-                })
-            }
-            if (!exact) ArrowPreference(title = strings.getString(R.string.allow_exact_alarms), summary = strings.getString(R.string.allow_exact_alarms_summary), onClick = {
-                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
-                runCatching { context.startActivity(intent) }
-            })
-            if (!quiet) ArrowPreference(title = strings.getString(R.string.allow_dnd), summary = strings.getString(R.string.allow_dnd_summary), onClick = {
-                runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
-            })
-        }
+    if (!notificationGranted) PermissionBanner(strings.getString(R.string.allow_notifications),
+        strings.getString(R.string.allow_notifications_summary)) {
+        notifier.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    if (!exact) PermissionBanner(strings.getString(R.string.allow_exact_alarms),
+        strings.getString(R.string.allow_exact_alarms_summary)) {
+        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+        runCatching { context.startActivity(intent) }
+    }
+    if (!quiet) PermissionBanner(strings.getString(R.string.allow_dnd), strings.getString(R.string.allow_dnd_summary)) {
+        context.openClassQuietAccess()
     }
 }
 
@@ -306,11 +302,15 @@ private fun UpcomingAutomation(snapshot: RuleSnapshot, alarmMode: ClassAlarmMode
             upcoming.isEmpty() && ongoingQuiet.isEmpty() -> Description(strings.getString(R.string.no_upcoming_automation))
         }
         visible.forEach { (event, scheduledAt) -> RunRow(event, scheduledAt) }
-    }
-    if (extra.isNotEmpty()) ExpandablePreference(strings.getString(R.string.more_automation_runs), expanded,
-        toggle = { expanded = !expanded }, modifier = Modifier.padding(horizontal = SchedulePageMargin)) {
-        extra.take(limit).forEach { RunRow(it, it.trigger) }
-        if (extra.size > limit) ActionPreference(strings.getString(R.string.show_more_automation), MiuixIcons.Glass.Add) { limit += 12 }
+        if (extra.isNotEmpty()) {
+            val label = if (expanded) R.string.collapse_automation_runs else R.string.more_automation_runs
+            ArrowPreference(title = strings.getString(label), onClick = { expanded = !expanded })
+            ExpandableContent(expanded) {
+                extra.take(limit).forEach { RunRow(it, it.trigger) }
+                if (extra.size > limit) ActionPreference(strings.getString(R.string.show_more_automation),
+                    MiuixIcons.Glass.Add) { limit += 8 }
+            }
+        }
     }
     RetainedDialog(selectedRun) { event, show, finish ->
         val action = event.rule.action

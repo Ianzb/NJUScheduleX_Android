@@ -49,8 +49,10 @@ internal data class AppOptions(
     val classQuietControl: ClassQuietControl = ClassQuietControl.Silent,
     val widgetFontSize: Int = DefaultWidgetFontSize,
     val islandPresets: Map<LivePhase, LiveText> = emptyMap(),
+    val monetColor: Int? = null,
 ) {
     fun save(prefs: SharedPreferences) = prefs.edit {
+        if (monetColor == null) remove("monetColor") else putInt("monetColor", monetColor)
         putInt("startup", startup)
         putBoolean("blur", blur)
         putString("theme", appearance.name)
@@ -69,6 +71,7 @@ internal data class AppOptions(
 
     companion object {
         fun read(prefs: SharedPreferences) = AppOptions(
+            monetColor = prefs.getInt("monetColor", 0).takeIf { prefs.contains("monetColor") },
             startup = prefs.getInt("startup", 0).coerceIn(0, 4),
             blur = prefs.getBoolean("blur", true),
             appearance = Appearance.entries.firstOrNull { it.name == prefs.getString("theme", null) }
@@ -141,6 +144,7 @@ internal object BackupCodec {
             put("classAlarmMode", file.options.classAlarmMode.name)
             put(ClassQuietControl.KEY, file.options.classQuietControl.name)
             put("widgetFontSize", file.options.widgetFontSize)
+            file.options.monetColor?.let { put("monetColor", it) }
         })
         put("timetables", JSONArray(file.tables.map { item ->
             JSONObject().apply {
@@ -194,6 +198,7 @@ internal object BackupCodec {
         require(version in 1..VERSION) { "此备份版本暂不受支持" }
         val settings = root.getJSONObject("settings")
         val options = AppOptions(
+            monetColor = if (settings.isNull("monetColor")) null else settings.getInt("monetColor"),
             startup = settings.integer("startup").also { require(it in 0..4) },
             blur = settings.get("blur") as Boolean,
             appearance = Appearance.valueOf(settings.string("theme")),
