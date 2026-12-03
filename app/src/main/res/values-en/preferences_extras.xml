@@ -20,7 +20,7 @@
     <string name="monet_custom_color">Monet theme color</string>
     <string name="custom_background">Custom background</string>
     <string name="background_select">Choose image</string>
-    <string name="background_remove">Remove image</string>
+    <string name="background_remove">Restore default background</string>
     <string name="background_opacity">Image opacity</string>
     <string name="background_panel_opacity">Card and timetable opacity</string>
     <string name="background_blur">Image blur</string>

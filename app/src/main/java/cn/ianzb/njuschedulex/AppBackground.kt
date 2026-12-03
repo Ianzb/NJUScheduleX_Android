@@ -24,6 +24,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -98,49 +99,77 @@ internal fun BackgroundPreference() {
     val strings = LocalResources.current
     val (prefs, options) = backgroundPreferences()
     var open by rememberSaveable { mutableStateOf(false) }
+    var originalUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var opacity by rememberSaveable { mutableIntStateOf(options.opacity) }
+    var blur by rememberSaveable { mutableIntStateOf(options.blur) }
+    var panelOpacity by rememberSaveable { mutableIntStateOf(options.panelOpacity) }
     fun release(old: String?) {
         if (old != null) runCatching {
             context.contentResolver.releasePersistableUriPermission(Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
+    fun changeDraftImage(next: String?) {
+        if (draftUri != originalUri && draftUri != next) release(draftUri)
+        draftUri = next
+    }
+    fun cancel() {
+        changeDraftImage(originalUri)
+        open = false
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && uri.toString() != options.uri) {
+        if (open && uri != null && uri.toString() != draftUri) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 .onSuccess {
-                    prefs.edit { putString("image", uri.toString()) }
-                    release(options.uri)
+                    changeDraftImage(uri.toString())
                 }.onFailure {
                     android.widget.Toast.makeText(context, strings.getString(R.string.background_open_failed),
                         android.widget.Toast.LENGTH_SHORT).show()
                 }
         }
     }
-    ArrowPreference(title = strings.getString(R.string.custom_background), onClick = { open = true })
+    ArrowPreference(title = strings.getString(R.string.custom_background), onClick = {
+        originalUri = options.uri
+        draftUri = options.uri
+        opacity = options.opacity
+        blur = options.blur
+        panelOpacity = options.panelOpacity
+        open = true
+    })
     RetainedDialog(Unit.takeIf { open }) { _, show, finish ->
         GlassDialog(show = show, title = strings.getString(R.string.custom_background),
-            backdrop = LocalScheduleBackdrop.current, onDismissRequest = { open = false }, onDismissFinished = finish) {
+            backdrop = LocalScheduleBackdrop.current, onDismissRequest = ::cancel, onDismissFinished = finish) {
             DialogScrollColumn(Modifier.heightIn(max = 260.dp)) {
                 ArrowPreference(title = strings.getString(R.string.background_select), onClick = { picker.launch(arrayOf("image/*")) })
+                if (draftUri != null) ArrowPreference(title = strings.getString(R.string.background_remove),
+                    onClick = { changeDraftImage(null) })
                 FormFields {
                     val percentFormat = java.text.NumberFormat.getPercentInstance(strings.configuration.locales[0])
-                    val opacity = percentFormat.format(options.opacity / 100.0)
-                    Description("${strings.getString(R.string.background_opacity)} · $opacity")
-                    Slider(value = options.opacity.toFloat(), valueRange = 0f..100f,
-                        onValueChange = { value -> prefs.edit { putInt("opacity", value.roundToInt()) } })
-                    val panelOpacity = percentFormat.format(options.panelOpacity / 100.0)
-                    Description("${strings.getString(R.string.background_panel_opacity)} · $panelOpacity")
-                    Slider(value = options.panelOpacity.toFloat(), valueRange = 35f..100f,
-                        onValueChange = { value -> prefs.edit { putInt("panelOpacity", value.roundToInt()) } })
-                    Description("${strings.getString(R.string.background_blur)} · ${options.blur}")
-                    Slider(value = options.blur.toFloat(), valueRange = 0f..24f,
-                        onValueChange = { value -> prefs.edit { putInt("blur", value.roundToInt()) } })
+                    Description("${strings.getString(R.string.background_opacity)} · ${percentFormat.format(opacity / 100.0)}")
+                    Slider(value = opacity.toFloat(), valueRange = 0f..100f,
+                        onValueChange = { opacity = it.roundToInt() })
+                    Description("${strings.getString(R.string.background_panel_opacity)} · ${percentFormat.format(panelOpacity / 100.0)}")
+                    Slider(value = panelOpacity.toFloat(), valueRange = 35f..100f,
+                        onValueChange = { panelOpacity = it.roundToInt() })
+                    Description("${strings.getString(R.string.background_blur)} · $blur")
+                    Slider(value = blur.toFloat(), valueRange = 0f..24f,
+                        onValueChange = { blur = it.roundToInt() })
                 }
-                if (options.uri != null) ArrowPreference(title = strings.getString(R.string.background_remove), onClick = {
-                    prefs.edit { remove("image") }
-                    release(options.uri)
-                })
             }
-            DialogActions { DialogAction(strings.getString(R.string.ok), { open = false }, Modifier.weight(1f), enabled = show) }
+            DialogActions {
+                DialogAction(strings.getString(R.string.cancel), ::cancel, Modifier.weight(1f), enabled = show)
+                DialogAction(strings.getString(R.string.save), {
+                    prefs.edit {
+                        putString("image", draftUri)
+                        putInt("opacity", opacity)
+                        putInt("blur", blur)
+                        putInt("panelOpacity", panelOpacity)
+                    }
+                    if (originalUri != draftUri) release(originalUri)
+                    originalUri = draftUri
+                    open = false
+                }, Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show)
+            }
         }
     }
 }
