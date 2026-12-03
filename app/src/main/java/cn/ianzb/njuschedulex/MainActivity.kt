@@ -156,9 +156,7 @@ class MainActivity : ComponentActivity() {
                     Configuration(configuration).apply { setLocale(Locale.forLanguageTag(options.language)) },
                 ).resources
             }
-            val controller = remember(options.appearance, options.monetColor) {
-                ThemeController(options.appearance.mode, keyColor = options.monetColor?.let { Color(it) })
-            }
+            val controller = rememberScheduleTheme(options.appearance, options.monetColor)
             MiuixTheme(controller = controller) {
                 val light = MiuixTheme.colorScheme.surface.luminance() > 0.5f
                 SideEffect {
@@ -587,7 +585,8 @@ private fun ScheduleApp(
                 .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
                 .background(surface),
             ) {
-                AppBackground { hasBackground ->
+                val imageBackdrop = if (blurActive) rememberLayerBackdrop() else null
+                AppBackground(imageBackdrop) { hasBackground, panelAlpha ->
                 NavDisplay(
                     backStack = stack, onBack = ::requestBack,
                     transition = if (skipRouteTransition) ScheduleInstantNavTransition else NavTransitions.MiuixDefault,
@@ -626,11 +625,12 @@ private fun ScheduleApp(
                     }
                     val pageContent: @Composable (Int) -> Unit = { tab ->
                     // Each composed page records its own surface, including when two pages are visible.
-                    val topBarBackdrop = if (blurActive) {
-                        // About draws its animated background behind the scrollable content.
-                        rememberLayerBackdrop(backgroundColor = if (page == Page.About) Color.Unspecified else surface)
-                    } else null
                     val root = page == Page.Root || searchExpanded
+                    val pageHasBackground = root && hasBackground
+                    val transparentPage = page == Page.About || pageHasBackground
+                    val topBarBackdrop = if (blurActive) {
+                        rememberLayerBackdrop(backgroundColor = if (transparentPage) Color.Unspecified else surface)
+                    } else null
                     val railProgress = remember(rail, railState, pager, tab, root) {
                         val outsideViewport = computedStateOf {
                             abs(tab - pager.currentPage - pager.currentPageOffsetFraction) >= 1f
@@ -647,8 +647,9 @@ private fun ScheduleApp(
                         progress
                     }
                     val aboutBackdrop = if (page == Page.About && blurActive) rememberLayerBackdrop() else null
-                    val headerBackdrop = if (aboutBackdrop != null && topBarBackdrop != null)
-                        rememberCombinedBackdrop(aboutBackdrop, topBarBackdrop)
+                    val underlayBackdrop = if (pageHasBackground) imageBackdrop else aboutBackdrop
+                    val headerBackdrop = if (underlayBackdrop != null && topBarBackdrop != null)
+                        rememberCombinedBackdrop(underlayBackdrop, topBarBackdrop)
                     else topBarBackdrop
                     var aboutScroll by remember { mutableFloatStateOf(0f) }
                     Box(Modifier.fillMaxSize()) {
@@ -658,7 +659,7 @@ private fun ScheduleApp(
                             bgModifier = if (aboutBackdrop != null) Modifier.layerBackdrop(aboutBackdrop) else Modifier,
                         ) {}
                         Box(
-                            Modifier.fillMaxSize().then(if (page == Page.About || (root && hasBackground)) Modifier else Modifier.background(surface))
+                            Modifier.fillMaxSize().then(if (transparentPage) Modifier else Modifier.background(surface))
                                 .windowInsetsPadding(horizontalInsets),
                         ) {
                             val fontScale = LocalDensity.current.fontScale
@@ -712,7 +713,7 @@ private fun ScheduleApp(
                             Box(
                                 Modifier.fillMaxSize()
                                     .graphicsLayer { alpha = searchAlpha.value }
-                                    .then(if (page == Page.About || (root && hasBackground)) Modifier else Modifier.background(surface))
+                                    .then(if (transparentPage) Modifier else Modifier.background(surface))
                                     .then(if (searchExpanded) Modifier.clearAndSetSemantics { } else Modifier),
                             ) {
                                 Scaffold(
@@ -728,7 +729,7 @@ private fun ScheduleApp(
                                             layout(child.width + inset, child.height) { child.placeRelative(inset, 0) }
                                         },
                                     contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
-                                    containerColor = if (page == Page.About || (root && hasBackground)) Color.Transparent else surface,
+                                    containerColor = if (transparentPage) Color.Transparent else surface,
                                     topBar = {
                                         GlassTopAppBar(
                                             title = title,
@@ -822,7 +823,7 @@ private fun ScheduleApp(
                                     Box(
                                         Modifier.fillMaxSize()
                                             .then(if (topBarBackdrop != null) Modifier.layerBackdrop(topBarBackdrop) else Modifier)
-                                            .then(if (page == Page.About || (root && hasBackground)) Modifier else Modifier.background(surface))
+                                            .then(if (transparentPage) Modifier else Modifier.background(surface))
                                             .then(if (expandable || page == Page.About) Modifier
                                                 .overScrollVertical(onOffsetChanged = { scrollBehavior.state.overscrollOffset = it }) else Modifier)
                                             .then(if (scrollBehindBars)
@@ -849,6 +850,8 @@ private fun ScheduleApp(
                                                 else -> PaddingValues()
                                             },
                                             LocalEditorActions provides editor,
+                                            LocalBackgroundPanelAlpha provides if (pageHasBackground) panelAlpha else 1f,
+                                            LocalBackgroundImageBackdrop provides imageBackdrop.takeIf { pageHasBackground },
                                         ) {
                                             when (page) {
                                                 Page.Root, Page.Search -> when (tabPage) {
@@ -1298,6 +1301,10 @@ private val ScheduleInstantNavTransition = navGraphicsTransition(
     motion = NavMotion(programmatic = NavSettleSpec.Tween(durationMillis = 0, easing = LinearEasing)),
 ) { }
 
+@Composable
+internal fun rememberScheduleTheme(appearance: Appearance, seed: Int?): ThemeController =
+    remember(appearance, seed) { ThemeController(appearance.mode, keyColor = seed?.let { Color(it) }) }
+
 internal val LocalScheduleBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 internal val LocalSchedulePagePadding = staticCompositionLocalOf { PaddingValues() }
 
@@ -1331,7 +1338,8 @@ internal fun PageList(modifier: Modifier = Modifier, bottomOverlay: Dp = 0.dp, c
 internal fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         SmallTitle(text = title)
-        Card(Modifier.fillMaxWidth().padding(horizontal = SchedulePageMargin).padding(bottom = SchedulePageMargin), content = content)
+        Card(Modifier.fillMaxWidth().padding(horizontal = SchedulePageMargin).padding(bottom = SchedulePageMargin),
+            colors = backgroundCardColors(), content = content)
     }
 }
 

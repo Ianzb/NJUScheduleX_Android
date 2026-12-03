@@ -56,15 +56,17 @@ internal fun CourseColorPreference(
     enabled: Boolean = true,
     showAutomaticSwatch: Boolean = true,
     titleRes: Int = R.string.course_color,
+    previewColor: (@Composable (Int?) -> Color)? = null,
     onChange: (Int?) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val current = Color(colorArgb ?: automaticArgb)
+    val currentPreview = previewColor?.invoke(colorArgb) ?: current
     ArrowPreference(
         title = stringResource(titleRes),
-        summary = if (colorArgb == null) stringResource(R.string.course_color_automatic) else current.toHexRgb(),
-        startAction = if (showAutomaticSwatch || colorArgb != null) ({ CourseColorDot(current) }) else null,
+        summary = if (colorArgb == null) stringResource(R.string.course_color_automatic) else currentPreview.toHexRgb(),
+        startAction = if (showAutomaticSwatch || colorArgb != null) ({ CourseColorDot(currentPreview) }) else null,
         enabled = enabled,
         onClick = { focus.clearFocus(); open = true },
     )
@@ -72,6 +74,7 @@ internal fun CourseColorPreference(
         var draftArgb by rememberSaveable { mutableIntStateOf(current.toArgb()) }
         var automatic by rememberSaveable { mutableStateOf(colorArgb == null) }
         val draft = Color(draftArgb)
+        val draftPreview = previewColor?.invoke(draftArgb.takeUnless { automatic }) ?: draft
         val hsv = remember(draftArgb) {
             FloatArray(3).also { android.graphics.Color.colorToHSV(draftArgb, it) }
         }
@@ -89,9 +92,9 @@ internal fun CourseColorPreference(
         ) {
             DialogScrollColumn(Modifier.heightIn(max = 220.dp)) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    CourseColorDot(draft)
+                    CourseColorDot(draftPreview)
                     Text(
-                        if (automatic) stringResource(R.string.course_color_automatic) else draft.toHexRgb(),
+                        if (automatic) stringResource(R.string.course_color_automatic) else draftPreview.toHexRgb(),
                         style = MiuixTheme.textStyles.body2,
                     )
                 }

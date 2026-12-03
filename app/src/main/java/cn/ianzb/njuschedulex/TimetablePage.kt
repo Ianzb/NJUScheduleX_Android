@@ -174,7 +174,7 @@ private fun SlotList(
 @Composable
 private fun SlotListGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     SmallTitle(title)
-    Card(Modifier.fillMaxWidth(), content = content)
+    Card(Modifier.fillMaxWidth(), colors = backgroundCardColors(), content = content)
 }
 
 @Composable
@@ -223,7 +223,7 @@ private fun WeekGrid(
                 val highlight = date == today
                 Column(
                     Modifier.weight(1f).height(headerHeight)
-                        .background(if (highlight) colors.primaryContainer else colors.surface,
+                        .background(backgroundPanelColor(if (highlight) colors.primaryContainer else colors.surface),
                             RoundedCornerShape(10.dp)),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -298,7 +298,12 @@ internal fun WeekCourseTile(
     val colors = MiuixTheme.colorScheme
     val shape = RoundedCornerShape(9.dp)
     val background = if (active) colors.primaryContainer else courseTileBackground(accent)
-    val foreground = if (active) colors.onPrimaryContainer else courseTileForeground(background)
+    val backgroundAlpha = LocalBackgroundPanelAlpha.current
+    val foreground = when {
+        active -> colors.onPrimaryContainer
+        backgroundAlpha < 1f -> colors.onSurface
+        else -> courseTileForeground(background)
+    }
     val lineHeight = display.fontSize * 1.12f
     val text = remember(title, details, active) {
         buildAnnotatedString {
@@ -313,7 +318,7 @@ internal fun WeekCourseTile(
     val style = MiuixTheme.textStyles.footnote1.copy(fontSize = display.fontSize.sp, lineHeight = lineHeight.sp)
     val inProgress = if (active) stringResource(R.string.week_course_in_progress) else ""
     Box(
-        modifier.padding(2.dp).clip(shape).background(background)
+        modifier.padding(2.dp).clip(shape).background(backgroundPanelColor(background))
             .then(if (active) Modifier.border(2.dp, colors.primary, shape).semantics { stateDescription = inProgress } else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .drawCourseStripe(if (active) colors.primary else accent)

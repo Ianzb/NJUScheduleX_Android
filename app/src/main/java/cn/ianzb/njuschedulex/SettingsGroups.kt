@@ -34,7 +34,7 @@ internal fun LazyListScope.settingsGroup(@StringRes title: Int, vararg rows: Set
             val radius = CardDefaults.CornerRadius
             val topRadius = if (index == 0) radius else 0.dp
             val bottomRadius = if (isLast) radius else 0.dp
-            val colors = CardDefaults.defaultColors()
+            val colors = backgroundCardColors()
             val color = colors.color
             val fill = if (topRadius == 0.dp && bottomRadius == 0.dp) {
                 Modifier.background(color)

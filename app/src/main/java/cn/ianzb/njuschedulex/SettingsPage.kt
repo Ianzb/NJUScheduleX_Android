@@ -13,6 +13,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -131,7 +132,9 @@ internal fun SettingsPage(
             },
             if (options.appearance in listOf(Appearance.Dynamic, Appearance.DynamicLight, Appearance.DynamicDark))
                 SettingsRow(R.string.monet_custom_color) {
-                    CourseColorPreference(options.monetColor, 0xFF6750A4.toInt(), titleRes = R.string.monet_custom_color) {
+                    val automaticColor = rememberScheduleTheme(options.appearance, null).currentColors().primary
+                    CourseColorPreference(options.monetColor, automaticColor.toArgb(), titleRes = R.string.monet_custom_color,
+                        previewColor = { seed -> rememberScheduleTheme(options.appearance, seed).currentColors().primary }) {
                         onOptions(options.copy(monetColor = it))
                     }
                 } else null,

@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -25,16 +26,33 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
-private data class BackgroundOptions(val uri: String?, val opacity: Int, val blur: Int)
+private data class BackgroundOptions(val uri: String?, val opacity: Int, val blur: Int, val panelOpacity: Int)
 private fun SharedPreferences.backgroundOptions() = BackgroundOptions(
-    getString("image", null), getInt("opacity", 25).coerceIn(0, 100), getInt("blur", 8).coerceIn(0, 24),
+    getString("image", null), getInt("opacity", 45).coerceIn(0, 100), getInt("blur", 8).coerceIn(0, 24),
+    getInt("panelOpacity", 60).coerceIn(35, 100),
+)
+
+internal val LocalBackgroundPanelAlpha = compositionLocalOf { 1f }
+internal val LocalBackgroundImageBackdrop = compositionLocalOf<LayerBackdrop?> { null }
+
+@Composable
+internal fun backgroundPanelColor(color: Color): Color =
+    color.copy(alpha = color.alpha * LocalBackgroundPanelAlpha.current)
+
+@Composable
+internal fun backgroundCardColors() = CardDefaults.defaultColors(
+    color = backgroundPanelColor(MiuixTheme.colorScheme.surfaceContainer),
 )
 
 @Composable
 private fun backgroundPreferences(): Pair<SharedPreferences, BackgroundOptions> {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val prefs = remember(context) { context.getSharedPreferences("app_background", Context.MODE_PRIVATE) }
     var options by remember(prefs) { mutableStateOf(prefs.backgroundOptions()) }
     DisposableEffect(prefs) {
@@ -46,8 +64,8 @@ private fun backgroundPreferences(): Pair<SharedPreferences, BackgroundOptions> 
 }
 
 @Composable
-internal fun AppBackground(content: @Composable (Boolean) -> Unit) {
-    val context = LocalContext.current
+internal fun AppBackground(backdrop: LayerBackdrop?, content: @Composable (Boolean, Float) -> Unit) {
+    val context = LocalContext.current.applicationContext
     val (_, options) = backgroundPreferences()
     val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, options.uri, context) {
         value = null
@@ -66,8 +84,11 @@ internal fun AppBackground(content: @Composable (Boolean) -> Unit) {
     val bitmap = image
     Box(Modifier.fillMaxSize()) {
         if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop,
-            alpha = options.opacity / 100f, modifier = Modifier.matchParentSize().blur(options.blur.dp))
-        content(bitmap != null && options.opacity > 0)
+            alpha = options.opacity / 100f,
+            modifier = Modifier.matchParentSize()
+                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                .blur(options.blur.dp))
+        content(bitmap != null && options.opacity > 0, options.panelOpacity / 100f)
     }
 }
 
@@ -101,11 +122,15 @@ internal fun BackgroundPreference() {
             DialogScrollColumn(Modifier.heightIn(max = 260.dp)) {
                 ArrowPreference(title = strings.getString(R.string.background_select), onClick = { picker.launch(arrayOf("image/*")) })
                 FormFields {
-                    val opacity = java.text.NumberFormat.getPercentInstance(strings.configuration.locales[0])
-                        .format(options.opacity / 100.0)
+                    val percentFormat = java.text.NumberFormat.getPercentInstance(strings.configuration.locales[0])
+                    val opacity = percentFormat.format(options.opacity / 100.0)
                     Description("${strings.getString(R.string.background_opacity)} · $opacity")
                     Slider(value = options.opacity.toFloat(), valueRange = 0f..100f,
                         onValueChange = { value -> prefs.edit { putInt("opacity", value.roundToInt()) } })
+                    val panelOpacity = percentFormat.format(options.panelOpacity / 100.0)
+                    Description("${strings.getString(R.string.background_panel_opacity)} · $panelOpacity")
+                    Slider(value = options.panelOpacity.toFloat(), valueRange = 35f..100f,
+                        onValueChange = { value -> prefs.edit { putInt("panelOpacity", value.roundToInt()) } })
                     Description("${strings.getString(R.string.background_blur)} · ${options.blur}")
                     Slider(value = options.blur.toFloat(), valueRange = 0f..24f,
                         onValueChange = { value -> prefs.edit { putInt("blur", value.roundToInt()) } })

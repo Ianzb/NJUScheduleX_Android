@@ -21,6 +21,8 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class RulePreset(val titleRes: Int, val kind: RuleKind, val trigger: RuleTrigger) {
     Wake(R.string.first_class_alarm, RuleKind.Alarm, RuleTrigger.FirstClass),
@@ -126,9 +128,11 @@ internal fun RuleEditor(
                 change(options.copy(classNumber = it))
             }
         }
-        FormFields {
-            SmallTitle(listOfNotNull(strings.getString(R.string.weekday),
-                strings.getString(R.string.any).takeIf { options.days.isEmpty() }).joinToString(" · "))
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(listOfNotNull(strings.getString(R.string.weekday),
+                strings.getString(R.string.any).takeIf { options.days.isEmpty() }).joinToString(" · "),
+                style = MiuixTheme.textStyles.body2)
             ScheduleSelectionButtons(1..7, options.days,
                 { strings.weekday(it, java.time.format.TextStyle.NARROW) }, { strings.weekday(it) }) { day ->
                 change(options.copy(days = if (day in options.days) options.days - day else options.days + day))

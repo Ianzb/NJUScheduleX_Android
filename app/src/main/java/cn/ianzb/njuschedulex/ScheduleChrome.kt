@@ -36,6 +36,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import cn.ianzb.njuschedulex.liquid.IosLiquidGlassNavigationBar
+import cn.ianzb.njuschedulex.liquid.rememberCombinedBackdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
@@ -67,7 +68,8 @@ internal fun ScrollEdgeBand(
     solidEnd: Boolean = false,
 ) {
     val direction = if (top) ProgressiveBlur.Top else ProgressiveBlur.Bottom
-    val tint = color.copy(alpha = if (solidEnd) 1f else if (backdrop != null) 0.68f else 0.95f)
+    val strength = if (solidEnd) 1f else if (backdrop != null) 0.68f else 0.95f
+    val tint = color.copy(alpha = color.alpha * strength)
     val brush = remember(top, tint) {
         if (top) Brush.verticalGradient(0f to tint, 1f to Color.Transparent)
         else Brush.verticalGradient(0f to Color.Transparent, 0.7f to tint, 1f to tint)
@@ -81,9 +83,9 @@ internal fun ScrollEdgeBand(
 }
 
 @Composable
-internal fun rememberScrollEdgeBackdrop(): LayerBackdrop? {
+internal fun rememberScrollEdgeBackdrop(backgroundColor: Color = MiuixTheme.colorScheme.surface): LayerBackdrop? {
     val enabled = LocalScheduleBackdrop.current != null
-    return if (enabled) rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface) else null
+    return if (enabled) rememberLayerBackdrop(backgroundColor = backgroundColor) else null
 }
 
 @Composable
@@ -93,11 +95,18 @@ internal fun ScrollEdgeViewport(
     captureContent: Boolean = true,
     content: @Composable (Modifier) -> Unit,
 ) {
-    val backdrop = if (captureContent) rememberScrollEdgeBackdrop() else null
+    val imageBackdrop = LocalBackgroundImageBackdrop.current
+    val surface = MiuixTheme.colorScheme.surface
+    val backdrop = if (captureContent) {
+        rememberScrollEdgeBackdrop(if (imageBackdrop == null) surface else Color.Unspecified)
+    } else null
+    val edgeBackdrop = if (imageBackdrop != null && backdrop != null)
+        rememberCombinedBackdrop(imageBackdrop, backdrop) else backdrop
     val rampDistance = with(LocalDensity.current) { ScrollEdgeHeight.toPx() }
     Box(modifier.clipToBounds()) {
         content(Modifier.then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop)))
-        ScrollEdgeBand(backdrop, top = true, solidEnd = true,
+        ScrollEdgeBand(edgeBackdrop, top = true, solidEnd = true,
+            color = backgroundPanelColor(surface),
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(ScrollEdgeHeight)
                 .graphicsLayer { alpha = (scrollOffset() / rampDistance).coerceIn(0f, 1f) })
     }
@@ -138,7 +147,7 @@ internal fun ExpandablePreference(
     val angle = animateFloatAsState(if (expanded) 180f else 0f,
         animationSpec = folmeSpring(damping = 1f, response = 0.4f), label = "expand arrow")
     val state = stringResource(if (expanded) R.string.section_expanded else R.string.section_collapsed)
-    Card(modifier.fillMaxWidth()) {
+    Card(modifier.fillMaxWidth(), colors = backgroundCardColors()) {
         BasicComponent(title = title, modifier = Modifier.semantics { stateDescription = state },
             onClick = toggle, endActions = {
                 Icon(MiuixIcons.Glass.ExpandMore, contentDescription = null,
@@ -176,7 +185,8 @@ internal fun ActionPreference(
 internal fun PageAction(
     label: String, icon: ImageVector, enabled: Boolean = true, summary: String? = null, onClick: () -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = SchedulePageMargin).padding(vertical = ControlSpacing)) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = SchedulePageMargin).padding(vertical = ControlSpacing),
+        colors = backgroundCardColors()) {
         ActionPreference(label, icon, enabled, summary, onClick)
     }
 }
