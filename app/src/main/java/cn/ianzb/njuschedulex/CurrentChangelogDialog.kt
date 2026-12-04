@@ -60,7 +60,7 @@ private val markdownParser = Parser.builder().build()
 private val markdownRenderer = HtmlRenderer.builder().escapeHtml(true).sanitizeUrls(true).build()
 
 @Composable
-private fun UpdateMarkdown(markdown: String) {
+internal fun UpdateMarkdown(markdown: String) {
     val linkColor = MiuixTheme.colorScheme.primary
     val text = remember(markdown, linkColor) {
         val html = markdownRenderer.render(markdownParser.parse(markdown))

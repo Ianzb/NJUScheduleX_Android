@@ -12,7 +12,6 @@ import top.yukonga.miuix.kmp.anim.folmeSpring
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import top.yukonga.miuix.kmp.icon.glass.ExpandMore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -51,8 +50,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val SchedulePageMargin = 12.dp
@@ -104,8 +101,6 @@ internal fun ScrollEdgeViewport(
     modifier: Modifier = Modifier,
     scrollOffset: () -> Float,
     captureContent: Boolean = true,
-    bottomOffset: (() -> Float)? = null,
-    bottomInset: Dp = 0.dp,
     blurOnly: Boolean = LocalBackgroundImageBackdrop.current != null,
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -121,10 +116,6 @@ internal fun ScrollEdgeViewport(
             color = backgroundPanelColor(surface),
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(ScrollEdgeHeight),
             visibility = { scrollOffset() / rampDistance }, blurOnly = blurOnly)
-        if (bottomOffset != null) ScrollEdgeBand(edgeBackdrop, top = false, solidEnd = true,
-            color = backgroundPanelColor(surface),
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = bottomInset).height(ScrollEdgeHeight),
-            visibility = { bottomOffset() / rampDistance }, blurOnly = blurOnly)
     }
 }
 
@@ -166,7 +157,7 @@ internal fun ExpandablePreference(
     Card(modifier.fillMaxWidth(), colors = backgroundCardColors()) {
         BasicComponent(title = title, modifier = Modifier.semantics { stateDescription = state },
             onClick = toggle, endActions = {
-                Icon(MiuixIcons.Glass.ExpandMore, contentDescription = null,
+                Icon(ScheduleIcons.ExpandMore, contentDescription = null,
                     modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = angle.value },
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
             })
@@ -296,7 +287,7 @@ internal fun ScheduleDock(
                                 material = GlassNavigationBarDefaults.material(),
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Glass.Search,
+                                    imageVector = ScheduleIcons.Search,
                                     contentDescription = androidx.compose.ui.res.stringResource(R.string.search_courses),
                                     modifier = Modifier.size(28.dp),
                                     tint = MiuixTheme.colorScheme.onSurface,

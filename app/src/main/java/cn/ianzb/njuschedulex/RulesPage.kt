@@ -43,8 +43,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -77,7 +75,7 @@ internal fun RulesPage(
 
     var choosing by rememberSaveable { mutableStateOf(false) }
     Group(strings.getString(R.string.new_rule)) {
-        ActionPreference(strings.getString(R.string.custom_rule), MiuixIcons.Glass.Add) { onAdd(RulePreset.Custom) }
+        ActionPreference(strings.getString(R.string.custom_rule), ScheduleIcons.Add) { onAdd(RulePreset.Custom) }
         ArrowPreference(title = strings.getString(R.string.new_rule_from_template), onClick = { choosing = true })
     }
     RetainedDialog(Unit.takeIf { choosing }) { _, show, finish ->
@@ -231,7 +229,8 @@ internal fun RulePermissions() {
         val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
         runCatching { context.startActivity(intent) }
     }
-    if (!quiet) PermissionBanner(strings.getString(R.string.allow_dnd), strings.getString(R.string.allow_dnd_summary)) {
+    if (!quiet) PermissionBanner(strings.getString(R.string.allow_dnd), strings.getString(R.string.allow_dnd_summary),
+        icon = R.drawable.ic_permission_dnd) {
         context.openClassQuietAccess()
     }
 }
@@ -308,7 +307,7 @@ private fun UpcomingAutomation(snapshot: RuleSnapshot, alarmMode: ClassAlarmMode
             ExpandableContent(expanded) {
                 extra.take(limit).forEach { RunRow(it, it.trigger) }
                 if (extra.size > limit) ActionPreference(strings.getString(R.string.show_more_automation),
-                    MiuixIcons.Glass.Add) { limit += 8 }
+                    ScheduleIcons.Add) { limit += 8 }
             }
         }
     }

@@ -15,8 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.TimeLapse
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun RuleEvent.relatesToCourse(courseId: Long): Boolean =
@@ -65,7 +63,7 @@ internal fun CourseAutomation(courseId: Long, snapshot: RuleSnapshot, now: Local
                 summary = if (rule.name.isBlank()) timing
                     else listOf(strings.getString(rule.action.labelRes), timing).joinToString(" · "),
                 startAction = {
-                    Icon(MiuixIcons.Glass.TimeLapse, contentDescription = null, modifier = Modifier.size(24.dp),
+                    Icon(ScheduleIcons.TimeLapse, contentDescription = null, modifier = Modifier.size(24.dp),
                         tint = if (event == null) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.primary)
                 },
                 onClick = { onRule(rule) })

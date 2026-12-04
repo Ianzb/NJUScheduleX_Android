@@ -16,7 +16,14 @@ class ReleaseCheckTest {
     fun detectsNewerReleaseAndUsesItsApkAsset() {
         val apk = apkUrl("0.2.0")
         val update = ReleaseCheck.findUpdate(release("0.2.0", apk), "0.1.0", repository)
-        assertEquals(ReleaseCheck.Release("0.2.0", URI(apk), 123L, "a".repeat(64)), update)
+        assertEquals(ReleaseCheck.Release("0.2.0", ReleaseCheck.Apk(URI(apk), 123L, "a".repeat(64)), "Release notes"), update)
+    }
+
+    @Test
+    fun showsNotesWhenReleaseHasNoDownloadableApk() {
+        val metadata = release("0.2.0").put("assets", JSONArray())
+        assertEquals(ReleaseCheck.Release("0.2.0", null, "Release notes"),
+            ReleaseCheck.findUpdate(metadata, "0.1.0", repository))
     }
 
     @Test
@@ -44,7 +51,7 @@ class ReleaseCheckTest {
     private fun release(
         tag: String,
         apk: String = apkUrl(tag),
-    ) = JSONObject().put("tag_name", tag).put("assets", JSONArray().put(JSONObject()
+    ) = JSONObject().put("tag_name", tag).put("body", "Release notes").put("assets", JSONArray().put(JSONObject()
         .put("name", "NJUScheduleX_$tag.apk").put("state", "uploaded")
         .put("browser_download_url", apk).put("size", 123L).put("digest", "sha256:" + "a".repeat(64))))
 

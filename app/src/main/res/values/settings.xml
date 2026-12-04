@@ -31,7 +31,6 @@
     <string name="update_unconfigured">当前版本无法检查更新。</string>
     <string name="update_latest">当前已是最新版本。</string>
     <string name="update_failure">检查更新失败，请稍后重试。</string>
-    <string name="update_available">发现新版本 %1$s</string>
     <string name="rules_reminders">自动化</string>
     <string name="rules_tasks">待办</string>
     <string name="rules_exams">考试</string>
@@ -47,8 +46,8 @@
     <string name="live_phase_during">上课中</string>
     <string name="live_phase_after">下课后</string>
     <string name="live_notification_test_permission">请在系统设置中允许 NJUScheduleX 发送通知</string>
-    <string name="live_notification_test_fallback">超级岛当前不可用，已发送安卓原生测试通知</string>
-    <string name="live_notification_test_sent">已发送实时测试通知</string>
+    <string name="live_notification_test_fallback">已发送安卓通知，切到桌面或其他应用查看</string>
+    <string name="live_notification_test_sent">已发送，切到桌面或其他应用查看</string>
     <string name="week_grid_settings">周课表显示</string>
     <string name="week_grid_settings_summary">表格字体、行高度与课程卡片</string>
     <string name="week_grid_font">表格字体大小</string>

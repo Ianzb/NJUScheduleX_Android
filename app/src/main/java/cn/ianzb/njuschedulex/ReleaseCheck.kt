@@ -15,7 +15,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal object ReleaseCheck {
-    data class Release(val tag: String, val apkUrl: URI, val size: Long, val sha256: String?)
+    data class Release(val tag: String, val apk: Apk?, val notes: String)
+    data class Apk(val url: URI, val size: Long, val sha256: String?)
     private const val maxApkSize = 100L * 1024 * 1024
     private val downloadHosts = setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
     private val versionPattern = Regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)$", RegexOption.IGNORE_CASE)
@@ -50,10 +51,18 @@ internal object ReleaseCheck {
         val difference = remote.zip(installed).firstOrNull { (a, b) -> a != b }
         if (difference == null || difference.first < difference.second) return null
 
-        val assets = response.getJSONArray("assets")
+        val assets = response.optJSONArray("assets")
         val names = setOf("NJUScheduleX_$tag.apk", "NJUScheduleX_${tag.removePrefix("v")}.apk")
-        val asset = (0 until assets.length()).map(assets::getJSONObject)
-            .single { it.optString("name") in names && it.optString("state") == "uploaded" }
+        val asset = (0 until (assets?.length() ?: 0)).mapNotNull { assets?.optJSONObject(it) }
+            .filter { it.optString("name") in names && it.optString("state") == "uploaded" }.let { matches ->
+                check(matches.size <= 1)
+                matches.singleOrNull()
+            }
+        val notes = if (response.isNull("body")) "" else response.optString("body")
+        return Release(tag, asset?.let { parseApk(it, tag, repository) }, notes)
+    }
+
+    private fun parseApk(asset: JSONObject, tag: String, repository: String): Apk {
         val url = URI(asset.getString("browser_download_url"))
         check(isDownloadUrl(url) && url.host.equals("github.com", ignoreCase = true) &&
             url.path == "/$repository/releases/download/$tag/${asset.getString("name")}" &&
@@ -62,18 +71,19 @@ internal object ReleaseCheck {
         check(size in 1..maxApkSize)
         val digest = asset.optString("digest").takeUnless { it.isBlank() || it == "null" }
         check(digest == null || digest.matches(sha256Pattern))
-        return Release(tag, url, size, digest?.substringAfter(':'))
+        return Apk(url, size, digest?.substringAfter(':'))
     }
 
     fun cachedApk(context: Context) = File(context.cacheDir, "updates/update.apk")
 
     suspend fun download(context: Context, release: Release, onProgress: (Int) -> Unit) = withContext(Dispatchers.IO) {
+        val apk = checkNotNull(release.apk)
         val target = cachedApk(context)
         val directory = checkNotNull(target.parentFile)
         check(directory.isDirectory || directory.mkdirs())
         val temporary = File.createTempFile("download-", ".apk", directory)
         try {
-            val connection = downloadConnection(release.apkUrl)
+            val connection = downloadConnection(apk.url)
             try {
                 val digest = MessageDigest.getInstance("SHA-256")
                 var downloaded = 0L
@@ -86,10 +96,10 @@ internal object ReleaseCheck {
                             val count = input.read(buffer)
                             if (count < 0) break
                             downloaded += count
-                            check(downloaded <= release.size)
+                            check(downloaded <= apk.size)
                             digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
-                            val percent = (downloaded * 100 / release.size).toInt()
+                            val percent = (downloaded * 100 / apk.size).toInt()
                             if (percent != progress) {
                                 progress = percent
                                 withContext(Dispatchers.Main) { onProgress(percent) }
@@ -97,9 +107,9 @@ internal object ReleaseCheck {
                         }
                     }
                 }
-                check(downloaded == release.size)
+                check(downloaded == apk.size)
                 val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                check(release.sha256 == null || actual.equals(release.sha256, ignoreCase = true))
+                check(apk.sha256 == null || actual.equals(apk.sha256, ignoreCase = true))
             } finally {
                 connection.disconnect()
             }

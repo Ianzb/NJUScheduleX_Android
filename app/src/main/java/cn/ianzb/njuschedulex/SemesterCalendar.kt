@@ -50,8 +50,6 @@ internal fun SemesterProgress(
     val strings = LocalResources.current
     val classes = remember(table, entries, changes) { semesterClasses(table, entries, changes) }
     val today = now.toLocalDate()
-    val completed = classes.count { it.date < today || it.date == today && it.lesson.end?.let { end -> end <= now.toLocalTime() } == true }
-    val progress = if (classes.isEmpty()) 0f else completed.toFloat() / classes.size
     val nextWeek = today.minusDays(today.dayOfWeek.value - 1L).plusWeeks(1)
     val thisWeek = nextWeek.minusWeeks(1)
     val finishing = remember(classes, thisWeek, nextWeek) {
@@ -62,10 +60,7 @@ internal fun SemesterProgress(
     Group(strings.getString(R.string.semester_progress)) {
         if (classes.isEmpty()) Description(strings.getString(R.string.semester_no_classes))
         else Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(progress = { progress }, size = 112.dp, strokeWidth = 8.dp)
-            val percent = (100 * completed / classes.size) / 100.0
-            Text(java.text.NumberFormat.getPercentInstance(strings.configuration.locales[0]).format(percent),
-                style = MiuixTheme.textStyles.title2, color = MiuixTheme.colorScheme.onSurface)
+            SemesterProgressRing(classes, now, 112.dp)
         }
         if (finishing > 0) Description(strings.getString(R.string.semester_finishing_courses, finishing))
         if (exams.isNotEmpty()) Description(strings.getString(R.string.semester_next_week_exams,
@@ -75,6 +70,23 @@ internal fun SemesterProgress(
         if (next != null) ArrowPreference(title = strings.getString(R.string.semester_next_class),
             summary = listOf(next.lesson.slot.entry.course.name, next.date.toString(), next.lesson.caption(strings)).joinToString(" · "),
             onClick = { onWeek(next.week) })
+    }
+}
+
+@Composable
+internal fun SemesterProgressRing(classes: List<DatedClass>, now: LocalDateTime, size: androidx.compose.ui.unit.Dp) {
+    val strings = LocalResources.current
+    val progress = remember(classes, now) {
+        val completed = classes.count { (date, _, lesson) ->
+            date < now.toLocalDate() || date == now.toLocalDate() && lesson.end?.let { it <= now.toLocalTime() } == true
+        }
+        if (classes.isEmpty()) 0f else completed.toFloat() / classes.size
+    }
+    val percent = java.text.NumberFormat.getPercentInstance(strings.configuration.locales[0])
+        .format((progress * 100).toInt() / 100.0)
+    Box(contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(progress = { progress }, size = size, strokeWidth = size / 14)
+        Text(percent, style = MiuixTheme.textStyles.title2)
     }
 }
 

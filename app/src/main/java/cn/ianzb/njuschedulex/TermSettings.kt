@@ -8,8 +8,6 @@ import androidx.compose.ui.platform.LocalResources
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.*
 import java.time.LocalTime
 
 internal class TermValidation(private val labelRes: Int, private vararg val args: Any) : IllegalArgumentException() {
@@ -53,7 +51,7 @@ internal fun TermSettings(table: Timetable, onSave: suspend (Timetable, Timetabl
             error = ""
         }
     }
-    PageAction(strings.getString(R.string.add_period), MiuixIcons.Glass.Add, enabled = !busy && draft.size < 30) {
+    PageAction(strings.getString(R.string.add_period), ScheduleIcons.Add, enabled = !busy && draft.size < 30) {
         editing = draft.size
     }
     Group(strings.getString(R.string.period_times)) {
@@ -61,13 +59,13 @@ internal fun TermSettings(table: Timetable, onSave: suspend (Timetable, Timetabl
             val label = strings.getString(R.string.period_number, index + 1)
             BasicComponent(title = label, summary = period.time.replace('-', '–'), enabled = !busy,
                 onClick = { editing = index }, endActions = {
-                    InlineIconAction(strings.getString(R.string.term_delete_period_button, label), MiuixIcons.Glass.Delete,
+                    InlineIconAction(strings.getString(R.string.term_delete_period_button, label), ScheduleIcons.Delete,
                         enabled = !busy && draft.size > 1) { deleting = index }
                 })
         }
     }
     val defaults = njuPeriods.mapIndexed { index, time -> PeriodDraft(originals.getOrNull(index)?.originalNumber, time) }
-    PageAction(strings.getString(R.string.restore_nju_periods), MiuixIcons.Glass.Refresh,
+    PageAction(strings.getString(R.string.restore_nju_periods), ScheduleIcons.Refresh,
         enabled = !busy && draft != defaults) {
         draft = defaults
         error = ""

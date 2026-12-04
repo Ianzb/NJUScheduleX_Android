@@ -108,6 +108,7 @@ internal fun AdvancedSettingsPage() = PageList {
     if (!quietAccess) PermissionBanner(
             title = stringResource(R.string.advanced_quiet_grant),
             summary = stringResource(R.string.advanced_quiet_summary),
+            icon = R.drawable.ic_permission_dnd,
             enabled = !busy,
             onClick = {
                 if (backend == AdvancedBackend.None) {

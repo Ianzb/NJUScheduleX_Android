@@ -10,8 +10,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -172,7 +170,7 @@ internal fun WeekDisplaySettings(initial: WeekDisplay, onSave: (WeekDisplay) -> 
                 options, Modifier.width(100.dp).height(options.gridRowHeight))
         }
     }
-    PageAction(stringResource(R.string.week_grid_reset), MiuixIcons.Glass.Refresh, enabled = options != WeekDisplay()) {
+    PageAction(stringResource(R.string.week_grid_reset), ScheduleIcons.Refresh, enabled = options != WeekDisplay()) {
         onChange(WeekDisplay())
     }
 }

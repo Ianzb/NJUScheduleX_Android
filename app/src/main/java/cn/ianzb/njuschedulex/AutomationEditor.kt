@@ -12,8 +12,6 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.*
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
@@ -265,7 +263,7 @@ internal fun RuleEditor(
     ExpandablePreference(strings.getString(R.string.rule_from_sentence), natural, { natural = !natural },
         modifier = Modifier.padding(horizontal = SchedulePageMargin)) {
         FormFields { Input(strings.getString(R.string.example_rule_sentence), sentence) { sentence = it } }
-        ActionPreference(strings.getString(R.string.apply_rule_sentence), MiuixIcons.Glass.Ok, enabled = sentence.isNotBlank()) {
+        ActionPreference(strings.getString(R.string.apply_rule_sentence), ScheduleIcons.Ok, enabled = sentence.isNotBlank()) {
             val draft = draftFromLanguage(sentence, initial, entries, strings)
             if (draft == null) error = strings.getString(R.string.invalid_rule_sentence)
             else {
@@ -289,7 +287,7 @@ internal fun RuleEditor(
         if (!candidate.isValid()) error = strings.getString(R.string.invalid_rule_time)
         else commit(strings.getString(R.string.save_rule_failed)) { onSave(candidate) }
     }
-    if (original != null) PageAction(strings.getString(R.string.delete_rule), MiuixIcons.Glass.Delete, enabled = !saving) { confirming = true }
+    if (original != null) PageAction(strings.getString(R.string.delete_rule), ScheduleIcons.Delete, enabled = !saving) { confirming = true }
     if (original != null) ConfirmDialog(confirming, strings.getString(R.string.delete_rule_title), strings.getString(R.string.delete_rule_summary), { confirming = false }) {
         confirming = false
         commit(strings.getString(R.string.delete_rule_failed)) { onDelete(original) }
@@ -347,7 +345,7 @@ internal fun MultiChoicePreference(
     RetainedDialog(Unit.takeIf { open }) { _, show, finish ->
         var draft by rememberSaveable { mutableStateOf(ArrayList(selected)) }
         GlassDialog(show = show, onDismissFinished = finish, title = title, onDismissRequest = { open = false }, backdrop = LocalScheduleBackdrop.current) {
-            ActionPreference(strings.getString(R.string.clear_filters), MiuixIcons.Glass.Refresh, enabled = draft.isNotEmpty()) {
+            ActionPreference(strings.getString(R.string.clear_filters), ScheduleIcons.Refresh, enabled = draft.isNotEmpty()) {
                 draft = arrayListOf()
             }
             DialogScrollColumn(Modifier.heightIn(max = 180.dp)) {

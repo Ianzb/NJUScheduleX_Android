@@ -15,8 +15,6 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 internal enum class TimetableSort(val label: Int) {
@@ -104,7 +102,7 @@ internal fun TimetablePicker(
                     }
                 }
                 GlassCard(Modifier.fillMaxWidth().padding(top = ControlSpacing)) {
-                    ActionPreference(strings.getString(R.string.table_create), MiuixIcons.Glass.Add, enabled = show && !busy) {
+                    ActionPreference(strings.getString(R.string.table_create), ScheduleIcons.Add, enabled = show && !busy) {
                         name = ""
                         creating = true
                     }

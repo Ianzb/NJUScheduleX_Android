@@ -27,5 +27,4 @@
     <string name="background_open_failed">Could not access the selected image.</string>
     <string name="about_author">Author</string>
     <string name="about_contributors">Contributors</string>
-    <string name="live_test_leave_app">Return to the home screen or switch to another app to see the live notification.</string>
 </resources>

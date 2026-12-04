@@ -1,10 +1,15 @@
 <resources>
-    <string name="update_download_install">Download and install</string>
-    <string name="update_downloading">Downloading update (%1$d%%)</string>
-    <string name="update_download_failure">Could not download or verify the update. Try again.</string>
-    <string name="update_install_failure">Could not open the package installer. Download the update again.</string>
-    <string name="update_install_permission">The update is ready. Allow NJUScheduleX to install apps in system settings, then return to confirm installation.</string>
-    <string name="update_allow_install">Open settings</string>
+    <string name="update_available_title">New Version Available</string>
+    <string name="update_available_summary">Current version: %1$s\nLatest version: %2$s</string>
+    <string name="update_later">Later</string>
+    <string name="update_download_install">Download update</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_download_progress">Download progress %1$d%%</string>
+    <string name="update_download_failure">Could not download or verify the update. Please try again.</string>
+    <string name="update_apk_unavailable">No downloadable APK is available for this release.</string>
+    <string name="update_install">Install update</string>
+    <string name="update_install_permission">Allow this app to install updates to open the system installer.</string>
+    <string name="update_install_failure">Could not open the system installer. Please try again.</string>
     <string name="course_automation">Course automation</string>
     <string name="course_automation_empty">No automation is associated with this course.</string>
     <string name="calendar_import">Import ICS calendar</string>

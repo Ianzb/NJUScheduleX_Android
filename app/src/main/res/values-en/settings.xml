@@ -31,7 +31,6 @@
     <string name="update_unconfigured">This build has no release repository configured.</string>
     <string name="update_latest">You are using the latest release.</string>
     <string name="update_failure">Could not check releases. Please try again later.</string>
-    <string name="update_available">Release %1$s is available</string>
     <string name="rules_reminders">Automation</string>
     <string name="rules_tasks">Tasks</string>
     <string name="rules_exams">Exams</string>
@@ -47,8 +46,8 @@
     <string name="live_phase_during">During class</string>
     <string name="live_phase_after">After class</string>
     <string name="live_notification_test_permission">Allow notifications for NJUScheduleX in system settings</string>
-    <string name="live_notification_test_fallback">HyperIsland is unavailable. An Android test notification was sent.</string>
-    <string name="live_notification_test_sent">Live test notification sent</string>
+    <string name="live_notification_test_fallback">Android test sent. Go Home or switch apps to view it.</string>
+    <string name="live_notification_test_sent">Test sent. Go Home or switch apps to view it.</string>
     <string name="week_grid_settings">Weekly timetable display</string>
     <string name="week_grid_settings_summary">Grid font, row height and course cards</string>
     <string name="week_grid_font">Grid font size</string>

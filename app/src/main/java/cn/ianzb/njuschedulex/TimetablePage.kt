@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -42,11 +43,6 @@ import java.time.LocalDateTime
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.ChevronForward
-import top.yukonga.miuix.kmp.icon.glass.ListView
-import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -69,6 +65,11 @@ internal fun TimetablePage(
     }
     val week = weekPager.currentPage + 1
     val targetWeek = weekPager.targetPage + 1
+    val currentSlots = remember(entries, table, changes, week) {
+        visibleSlots(table, entries, changes, week).filter { it.meeting.day != 0 }
+    }
+    val imageBackdrop = LocalBackgroundImageBackdrop.current
+    val textured = imageBackdrop != null && currentSlots.isNotEmpty() && fontScale < 1.5f
     val dockPadding = LocalSchedulePagePadding.current.calculateBottomPadding()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(
@@ -76,12 +77,19 @@ internal fun TimetablePage(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            WeekToolbarIcon(MiuixIcons.Glass.ChevronBackward, strings.getString(R.string.previous_week), enabled = targetWeek > 1) { onWeek(targetWeek - 1) }
-            TextButton(strings.getString(R.string.week_number, week), onWeekPicker, Modifier.weight(1f), minHeight = 48.dp, minWidth = 0.dp,
-                insideMargin = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                textStyle = MiuixTheme.textStyles.body1.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
-            WeekToolbarIcon(MiuixIcons.Glass.ChevronForward, strings.getString(R.string.next_week), enabled = targetWeek < table.totalWeeks) { onWeek(targetWeek + 1) }
-            WeekToolbarIcon(MiuixIcons.Glass.ListView, strings.getString(R.string.course_list), action = onCourseList)
+            WeekToolbarIcon(ScheduleIcons.ChevronBackward, strings.getString(R.string.previous_week), enabled = targetWeek > 1) { onWeek(targetWeek - 1) }
+            Box(
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(WeekHeaderShape)
+                    .weekHeaderSurface(imageBackdrop.takeIf { textured }, translucent = true)
+                    .clickable(role = Role.Button, onClick = onWeekPicker)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(strings.getString(R.string.week_number, week),
+                    style = MiuixTheme.textStyles.body1.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+            }
+            WeekToolbarIcon(ScheduleIcons.ChevronForward, strings.getString(R.string.next_week), enabled = targetWeek < table.totalWeeks) { onWeek(targetWeek + 1) }
+            WeekToolbarIcon(ScheduleIcons.ListView, strings.getString(R.string.course_list), action = onCourseList)
         }
         val periods = remember(table.periods) { table.periodTimes() }
         HorizontalPager(
@@ -92,7 +100,7 @@ internal fun TimetablePage(
         ) { page ->
             val pageWeek = page + 1
             val monday = weekMonday(table, pageWeek)
-            val slots = remember(entries, table, changes, pageWeek) {
+            val slots = if (pageWeek == week) currentSlots else remember(entries, table, changes, pageWeek) {
                 visibleSlots(table, entries, changes, pageWeek).filter { it.meeting.day != 0 }
             }
             val active = remember(slots, monday, periods, now) { activeWeekSlots(slots, monday, periods, now) }
@@ -219,7 +227,7 @@ private fun WeekGrid(
     val count = maxOf(periods.size, slots.maxOfOrNull { it.meeting.end } ?: 0)
     var group by remember { mutableStateOf<List<CourseSlot>>(emptyList()) }
     val gap = 4.dp
-    val shape = RoundedCornerShape(9.dp)
+    val shape = WeekHeaderShape
     val imageBackdrop = LocalBackgroundImageBackdrop.current
     val textured = imageBackdrop != null && slots.isNotEmpty()
     val cellBackdrop = imageBackdrop.takeIf { textured && textureEnabled }
@@ -237,11 +245,7 @@ private fun WeekGrid(
                 val date = monday.plusDays(index.toLong())
                 val highlight = date == today
                 Column(
-                    Modifier.weight(1f).height(headerHeight).weekTexture(cellBackdrop, shape, 12f)
-                        .background(backgroundPanelColor(if (highlight) colors.primaryContainer else
-                            if (textured) colors.surfaceContainer else colors.surface).let {
-                            if (cellBackdrop == null) it else it.copy(alpha = it.alpha * if (highlight) 0.78f else 0.54f)
-                        }, shape),
+                    Modifier.weight(1f).height(headerHeight).weekHeaderSurface(cellBackdrop, textured, highlight),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val foreground = if (highlight) colors.onPrimaryContainer else colors.onSurface
@@ -257,18 +261,16 @@ private fun WeekGrid(
             derivedStateOf { (scroll.value / rowPixels).toInt()..((scroll.value + scroll.viewportSize) / rowPixels).toInt() + 2 }
         }
         ScrollEdgeViewport(Modifier.fillMaxWidth().weight(1f).weekTexture(cellBackdrop, shape, 16f),
-            scrollOffset = { scroll.value.toFloat() },
-            bottomOffset = if (textured) ({
-                (scroll.maxValue - scroll.value).takeIf { scroll.maxValue != Int.MAX_VALUE }?.toFloat() ?: 0f
-            }) else null,
-            bottomInset = dockPadding, blurOnly = textured) { capture ->
+            scrollOffset = { scroll.value.toFloat() }, blurOnly = textured) { capture ->
             Row(capture.fillMaxWidth().verticalScroll(scroll).padding(bottom = dockPadding + 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(gap)) {
-                Column(Modifier.width(labelWidth).then(if (textured) Modifier.background(
-                    colors.surfaceContainer.copy(alpha = LocalBackgroundPanelAlpha.current * 0.48f), shape,
-                ) else Modifier)) {
+                Column(Modifier.width(labelWidth)) {
                     for (period in 1..count) {
-                        Column(Modifier.height(rowHeight).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
+                        Column(
+                            Modifier.height(rowHeight).fillMaxWidth().padding(vertical = WeekCellVerticalInset)
+                                .weekHeaderSurface(cellBackdrop.takeIf { period - 1 in visibleRows }, translucent = true),
+                            Arrangement.Center, Alignment.CenterHorizontally,
+                        ) {
                             Text(period.toString(), style = labelStyle)
                             periods.getOrNull(period - 1)?.let { time ->
                                 Text(time.substringBefore('-'), style = labelStyle, maxLines = 1)
@@ -321,6 +323,26 @@ private fun WeekGrid(
     }
 }
 
+private val WeekHeaderShape = RoundedCornerShape(9.dp)
+private val WeekCellVerticalInset = 2.dp
+
+@Composable
+private fun Modifier.weekHeaderSurface(backdrop: Backdrop?, translucent: Boolean, highlight: Boolean = false): Modifier {
+    val colors = MiuixTheme.colorScheme
+    val color = backgroundPanelColor(when {
+        highlight -> colors.primaryContainer
+        translucent -> colors.surfaceContainer
+        else -> colors.surface
+    })
+    val opacity = when {
+        !translucent -> 1f
+        highlight -> 0.78f
+        else -> 0.54f
+    }
+    return weekTexture(backdrop, WeekHeaderShape, 12f)
+        .background(color.copy(alpha = color.alpha * opacity), WeekHeaderShape)
+}
+
 private fun Modifier.weekTexture(backdrop: Backdrop?, shape: Shape, radius: Float): Modifier =
     if (backdrop == null) this else textureBlur(backdrop, shape, blurRadius = radius, noiseCoefficient = 0f)
 
@@ -364,7 +386,7 @@ internal fun WeekCourseTile(
     val style = MiuixTheme.textStyles.footnote1.copy(fontSize = display.fontSize.sp, lineHeight = lineHeight.sp)
     val inProgress = if (active) stringResource(R.string.week_course_in_progress) else ""
     Box(
-        modifier.padding(vertical = 2.dp).clip(shape)
+        modifier.padding(vertical = WeekCellVerticalInset).clip(shape)
             .weekTexture(backdrop, shape, 14f)
             .background(background.copy(alpha = backgroundAlpha))
             .then(if (active) Modifier.semantics { stateDescription = inProgress } else Modifier)
@@ -521,6 +543,6 @@ internal fun CourseDetail(
         }
         ArrowPreference(title = strings.getString(R.string.add_exam), onClick = { openExam(0) })
     }
-    PageAction(strings.getString(R.string.delete_course), MiuixIcons.Glass.Delete) { confirming = true }
+    PageAction(strings.getString(R.string.delete_course), ScheduleIcons.Delete) { confirming = true }
     ConfirmDialog(confirming, strings.getString(R.string.delete_course_title), strings.getString(R.string.delete_course_summary), { confirming = false }, confirm = delete)
 }

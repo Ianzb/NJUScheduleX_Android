@@ -121,7 +121,8 @@ internal fun SettingsPage(
         contentPadding = PaddingValues(top = padding.calculateTopPadding() + 6.dp, bottom = padding.calculateBottomPadding() + 6.dp),
     ) {
         if (section == SettingsSection.Automation && !quietAccess) item(key = "dnd_access_banner") {
-            PermissionBanner(stringResource(R.string.allow_dnd), stringResource(R.string.allow_dnd_summary)) {
+            PermissionBanner(stringResource(R.string.allow_dnd), stringResource(R.string.allow_dnd_summary),
+                icon = R.drawable.ic_permission_dnd) {
                 context.openClassQuietAccess()
             }
         }

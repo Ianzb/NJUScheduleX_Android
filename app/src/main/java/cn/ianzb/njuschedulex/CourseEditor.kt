@@ -16,8 +16,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class MeetingDraft(
@@ -143,16 +141,16 @@ internal fun CourseEditor(
                     Input(strings.getString(R.string.location), meeting.place) { modify(index, meeting.copy(place = it)) }
                     if (validateMeetings && meeting.parsed() == null) EditorError(strings.getString(R.string.select_one_week), reveal = index == firstBadMeeting)
                 }
-                ActionPreference(strings.getString(R.string.remove_session), MiuixIcons.Glass.Remove) {
+                ActionPreference(strings.getString(R.string.remove_session), ScheduleIcons.Remove) {
                     meetings = meetings.filterIndexed { pos, _ -> pos != index }
                 }
             }
         }
-        PageAction(strings.getString(R.string.add_session), MiuixIcons.Glass.Add) {
+        PageAction(strings.getString(R.string.add_session), ScheduleIcons.Add) {
             meetings = meetings + MeetingDraft(end = minOf(2, periodCount), weeks = weeks.toSet())
         }
         val presetIds = presets.mapTo(mutableSetOf(), CourseField::id)
-        PageAction(strings.getString(R.string.add_course_field), MiuixIcons.Glass.Add, enabled = !busy && fields.size < 100) {
+        PageAction(strings.getString(R.string.add_course_field), ScheduleIcons.Add, enabled = !busy && fields.size < 100) {
             editField = ""
         }
         fields.sortedBy { it.field.id !in presetIds }.forEach { item ->

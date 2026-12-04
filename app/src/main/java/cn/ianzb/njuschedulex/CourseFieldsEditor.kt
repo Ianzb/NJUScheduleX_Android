@@ -8,8 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.*
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -39,12 +37,12 @@ internal fun CourseFieldPresetsPage(table: Timetable, save: suspend (List<Course
             finally { busy = false }
         }
     }
-    PageAction(strings.getString(R.string.add_preset_field), MiuixIcons.Glass.Add, enabled = !busy && fields.size < 50) {
+    PageAction(strings.getString(R.string.add_preset_field), ScheduleIcons.Add, enabled = !busy && fields.size < 50) {
         selected = null
         editing = true
     }
     val available = standardTimetableFields.filter { standard -> fields.none { it.id == standard.id } }
-    if (available.isNotEmpty()) PageAction(strings.getString(R.string.enable_builtin_course_field), MiuixIcons.Glass.Add,
+    if (available.isNotEmpty()) PageAction(strings.getString(R.string.enable_builtin_course_field), ScheduleIcons.Add,
         enabled = !busy && fields.size < 50) { pickingBuiltIn = true }
     RetainedDialog(available.takeIf { pickingBuiltIn }) { choices, show, finish ->
         ChoiceDialog(strings.getString(R.string.enable_builtin_course_field), choices.map { it.displayName(strings) },
@@ -128,11 +126,11 @@ internal fun CourseFieldDialog(
                     }
                     if (time.isNotBlank()) {
                         if (date == null) Description(time)
-                        ActionPreference(strings.getString(R.string.clear_time), MiuixIcons.Glass.Remove) { values = listOf("") }
+                        ActionPreference(strings.getString(R.string.clear_time), ScheduleIcons.Remove) { values = listOf("") }
                     }
                 } else if (list) {
                     values.forEachIndexed { index, value ->
-                        InlineFieldAction(strings.getString(R.string.remove), MiuixIcons.Glass.Close,
+                        InlineFieldAction(strings.getString(R.string.remove), ScheduleIcons.Close,
                             onClick = { values = values.filterIndexed { i, _ -> i != index } }) {
                             GlassTextField(value = value, label = strings.getString(R.string.item_number, index + 1),
                                 modifier = Modifier.weight(1f), singleLine = true, onValueChange = { text ->
@@ -147,7 +145,7 @@ internal fun CourseFieldDialog(
             if (!valid && name.isNotBlank()) FieldError(strings.getString(R.string.duplicate_field_name))
         }
         if (!schemaOnly && !finalExam && list) {
-            ActionPreference(strings.getString(R.string.add_item), MiuixIcons.Glass.Add, enabled = !busy && values.size < 50) {
+            ActionPreference(strings.getString(R.string.add_item), ScheduleIcons.Add, enabled = !busy && values.size < 50) {
                 values = values + ""
             }
         }

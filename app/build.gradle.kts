@@ -82,11 +82,10 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     ksp("androidx.room:room-compiler:2.8.5")
-    val miuix = "0.9.5-rc02"
+    val miuix = "0.9.5-rc04"
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:$miuix")
     implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuix")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuix")
-    implementation("top.yukonga.miuix.kmp:miuix-glass-icons-android:$miuix")
     implementation("top.yukonga.miuix.kmp:miuix-nav-android:$miuix")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

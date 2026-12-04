@@ -1,10 +1,15 @@
 <resources>
-    <string name="update_download_install">下载并安装</string>
-    <string name="update_downloading">正在下载更新（%1$d%%）</string>
-    <string name="update_download_failure">更新下载或校验失败，请重试。</string>
-    <string name="update_install_failure">无法打开安装界面，请重新下载。</string>
-    <string name="update_install_permission">更新已下载。请在系统设置中允许 NJUScheduleX 安装应用，返回后会打开安装确认。</string>
-    <string name="update_allow_install">前往授权</string>
+    <string name="update_available_title">发现新版本</string>
+    <string name="update_available_summary">当前版本：%1$s\n最新版本：%2$s</string>
+    <string name="update_later">稍后</string>
+    <string name="update_download_install">下载更新</string>
+    <string name="update_downloading">正在下载更新…</string>
+    <string name="update_download_progress">下载进度 %1$d%%</string>
+    <string name="update_download_failure">下载或验证更新失败，请重试。</string>
+    <string name="update_apk_unavailable">此版本暂未提供可下载的 APK。</string>
+    <string name="update_install">安装更新</string>
+    <string name="update_install_permission">允许本应用安装更新后，即可打开系统安装界面。</string>
+    <string name="update_install_failure">无法打开系统安装界面，请重试。</string>
     <string name="course_automation">课程自动化</string>
     <string name="course_automation_empty">暂无与这门课程相关的自动化。</string>
     <string name="calendar_import">导入 ICS 日程</string>

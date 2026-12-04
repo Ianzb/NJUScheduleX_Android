@@ -11,8 +11,6 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 
@@ -116,7 +114,7 @@ internal fun ScheduleChangePage(
                 }
             }
             if (current != null) {
-                PageAction(strings.getString(R.string.restore_original_session), MiuixIcons.Glass.Refresh, enabled = !busy) {
+                PageAction(strings.getString(R.string.restore_original_session), ScheduleIcons.Refresh, enabled = !busy) {
                     change(strings.getString(R.string.restore_original_session_failed)) { onReset(current) }
                 }
             }

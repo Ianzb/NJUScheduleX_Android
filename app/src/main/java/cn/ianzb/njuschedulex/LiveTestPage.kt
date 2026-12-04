@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -46,10 +48,6 @@ import java.time.ZoneId
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
-import top.yukonga.miuix.kmp.icon.glass.Close
-import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -65,6 +63,7 @@ internal fun LiveTestPage(
     takeTemplateResult: () -> Pair<LivePhase, LiveText>?, templateResultAvailable: Boolean,
 ) = PageList {
     val strings = LocalResources.current
+    val context = LocalContext.current
     val backdrop = LocalScheduleBackdrop.current
     val templates = rules.filter { it.action == RuleKind.Live }
     var sourceId by rememberSaveable { mutableLongStateOf(0) }
@@ -83,7 +82,6 @@ internal fun LiveTestPage(
             custom = options.copy(liveTexts = options.liveTexts + (stage to value)).encode()
         }
     }
-    var feedback by rememberSaveable { mutableIntStateOf(0) }
     var sent by rememberSaveable { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -178,10 +176,10 @@ internal fun LiveTestPage(
         TextButton(stringResource(R.string.live_notification_test), onClick = {
             sending = true
             scope.launch {
-                try {
+                val message = try {
                     val shown = withContext(Dispatchers.IO) { reminders.testLive(phase, style, sample) }
                     sent = sent || shown != null
-                    feedback = when {
+                    when {
                         shown == null -> R.string.live_notification_test_permission
                         shown != style -> R.string.live_notification_test_fallback
                         else -> R.string.live_notification_test_sent
@@ -189,27 +187,20 @@ internal fun LiveTestPage(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    feedback = R.string.live_test_failed
+                    R.string.live_test_failed
                 } finally {
                     sending = false
                 }
+                Toast.makeText(context, strings.getString(message), Toast.LENGTH_LONG).show()
             }
         }, modifier = Modifier.weight(1f), enabled = !sending, colors = ButtonDefaults.textButtonColorsPrimary())
-        if (sent) InlineIconAction(stringResource(R.string.live_stop_test), MiuixIcons.Glass.Delete, enabled = !sending) {
+        if (sent) InlineIconAction(stringResource(R.string.live_stop_test), ScheduleIcons.Delete, enabled = !sending) {
             scope.launch {
                 withContext(Dispatchers.IO) { reminders.clearLiveTest() }
                 sent = false
-                feedback = 0
             }
         }
     }
-    if (sent) Description(stringResource(R.string.live_test_leave_app))
-    when (feedback) {
-        R.string.live_test_failed, R.string.live_notification_test_permission -> FormFields { EditorError(stringResource(feedback)) }
-        0 -> Unit
-        else -> Description(stringResource(feedback))
-    }
-
 }
 
 private val nativeIslandDetails = listOf(
@@ -331,7 +322,7 @@ internal fun LiveTemplateEditor(
                     TemplateInput(strings.getString(IslandField.ExpandedTitle.label), fields.getValue(IslandField.ExpandedTitle), focus)
                     secondaryIds.forEachIndexed { index, id ->
                         val input = secondaryFields.getValue(id)
-                        InlineFieldAction(stringResource(R.string.remove_item), MiuixIcons.Glass.Close, onClick = {
+                        InlineFieldAction(stringResource(R.string.remove_item), ScheduleIcons.Close, onClick = {
                             if (activeField === input) activeField = null
                             if (summaryTarget === input) summaryTarget = null
                             secondaryIds = secondaryIds - id
@@ -342,7 +333,7 @@ internal fun LiveTemplateEditor(
                 }
             }
             if (secondaryIds.size < nativeSecondary.size + LiveText.MaxExtraSecondary) {
-                PageAction(stringResource(R.string.island_add_secondary), MiuixIcons.Glass.Add) {
+                PageAction(stringResource(R.string.island_add_secondary), ScheduleIcons.Add) {
                     val id = nativeSecondary.indices.firstOrNull { it !in secondaryIds } ?: nextSecondaryId++
                     secondaryIds = (secondaryIds + id).sorted()
                 }
@@ -354,7 +345,7 @@ internal fun LiveTemplateEditor(
                         TemplateInput(stringResource(R.string.island_detail_caption), caption, focus)
                         TemplateInput(stringResource(R.string.island_detail_value), value, focus)
                     }
-                    ActionPreference(stringResource(R.string.remove_item), MiuixIcons.Glass.Delete) {
+                    ActionPreference(stringResource(R.string.remove_item), ScheduleIcons.Delete) {
                         if (activeField === caption || activeField === value) activeField = null
                         if (summaryTarget === caption || summaryTarget === value) summaryTarget = null
                         detailIds = detailIds - id
@@ -362,7 +353,7 @@ internal fun LiveTemplateEditor(
                 }
             }
             if (detailIds.size < nativeIslandDetails.size + LiveText.MaxExtraDetails) {
-                PageAction(stringResource(R.string.island_add_detail), MiuixIcons.Glass.Add) {
+                PageAction(stringResource(R.string.island_add_detail), ScheduleIcons.Add) {
                     val id = nativeIslandDetails.indices.firstOrNull { it !in detailIds } ?: nextDetailId++
                     detailIds = (detailIds + id).sorted()
                 }

@@ -12,8 +12,6 @@ import java.time.*
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.*
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTabRow
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -43,7 +41,7 @@ internal fun LearningPage(
 ) = PageList {
     val strings = LocalResources.current
     if (examsSelected) {
-        PageAction(strings.getString(R.string.add_exam), MiuixIcons.Glass.Add) { onExam(0) }
+        PageAction(strings.getString(R.string.add_exam), ScheduleIcons.Add) { onExam(0) }
         val upcoming = data.exams.upcoming()
         val previous = data.exams.filterNot { it in upcoming }.sortedByDescending(Exam::date)
         listOf(strings.getString(R.string.upcoming_exams) to upcoming, strings.getString(R.string.past_exams) to previous).forEach { (label, rows) ->
@@ -54,7 +52,7 @@ internal fun LearningPage(
         }
         if (data.exams.isEmpty()) Description(strings.getString(R.string.no_exams))
     } else {
-        PageAction(strings.getString(R.string.add_task), MiuixIcons.Glass.Add) { onTask(0) }
+        PageAction(strings.getString(R.string.add_task), ScheduleIcons.Add) { onTask(0) }
         val now = LocalDateTime.now()
         val groups = data.tasks.byDeadline().groupBy {
             when {
@@ -69,7 +67,7 @@ internal fun LearningPage(
                 rows.forEach { task ->
                     CheckboxPreference(checked = task.completed, onCheckedChange = { onToggle(task) },
                         title = task.title, summary = task.caption(strings), endActions = {
-                            InlineIconAction(strings.getString(R.string.details), MiuixIcons.Glass.ChevronForward) { onTask(task.id) }
+                            InlineIconAction(strings.getString(R.string.details), ScheduleIcons.ChevronForward) { onTask(task.id) }
                         })
                 }
             } }
@@ -200,7 +198,7 @@ internal fun ExamEditor(
         }
     }
     if (original.id != 0L) {
-        PageAction(strings.getString(R.string.generate_study_plan), MiuixIcons.Glass.Add,
+        PageAction(strings.getString(R.string.generate_study_plan), ScheduleIcons.Add,
             enabled = !action.busy, summary = strings.getString(R.string.generate_study_plan_summary), onClick = onReview)
         if (linked.isNotEmpty()) Group(strings.getString(R.string.review_plan)) {
             linked.forEach { Description(it.title + " · " + it.caption(strings)) }
@@ -273,7 +271,7 @@ internal fun ReviewPage(exam: Exam, existing: List<StudyTask>, save: suspend (Li
                 DateTimePreferences(item.due?.dateTimeOrNull()) { edit(item.copy(due = it?.toString())) }
                 if (invalid == item && item.title.isNotBlank()) EditorError(strings.getString(R.string.choose_due_time))
             }
-            ActionPreference(strings.getString(R.string.remove_item), MiuixIcons.Glass.Remove) {
+            ActionPreference(strings.getString(R.string.remove_item), ScheduleIcons.Remove) {
                 drafts = drafts.filterNot { it.step == item.step }
             }
         }
@@ -313,7 +311,7 @@ private fun rememberLearningAction(): LearningAction {
 private fun StudyDelete(label: String, action: LearningAction, remove: suspend () -> Unit) {
     val strings = LocalResources.current
     var confirm by remember { mutableStateOf(false) }
-    PageAction(label, MiuixIcons.Glass.Delete, enabled = !action.busy) { confirm = true }
+    PageAction(label, ScheduleIcons.Delete, enabled = !action.busy) { confirm = true }
     ConfirmDialog(confirm, strings.getString(R.string.confirm_question, label), strings.getString(R.string.delete_record_summary), { confirm = false }) {
         confirm = false
         action.run(remove)

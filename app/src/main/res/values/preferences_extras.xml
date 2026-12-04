@@ -27,5 +27,4 @@
     <string name="background_open_failed">无法读取所选图片。</string>
     <string name="about_author">作者</string>
     <string name="about_contributors">贡献者</string>
-    <string name="live_test_leave_app">返回桌面或切换到其他应用，即可查看实时通知。</string>
 </resources>

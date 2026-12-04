@@ -17,8 +17,6 @@ import org.json.JSONObject
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
 
 @Composable
 internal fun AutomationCalendarPage(table: Timetable, onSave: suspend (List<CalendarDay>) -> Unit) = PageList {
@@ -68,7 +66,7 @@ internal fun AutomationCalendarPage(table: Timetable, onSave: suspend (List<Cale
         if (feedback.isNotEmpty()) Description(feedback)
         if (busy) Description(strings.getString(R.string.processing))
     }
-    PageAction(strings.getString(R.string.add_calendar_override), MiuixIcons.Glass.Add, enabled = !busy) { editing = "" }
+    PageAction(strings.getString(R.string.add_calendar_override), ScheduleIcons.Add, enabled = !busy) { editing = "" }
     Group(strings.getString(R.string.calendar_overrides_in_year, year)) {
         val inYear = days.filter { it.date.year == year }
         if (inYear.isEmpty()) Description(strings.getString(R.string.no_calendar_overrides))

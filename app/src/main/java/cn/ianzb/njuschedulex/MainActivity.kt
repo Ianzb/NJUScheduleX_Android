@@ -8,8 +8,6 @@ import cn.ianzb.njuschedulex.liquid.rememberCombinedBackdrop
 import android.os.Bundle
 import android.content.Intent
 import android.content.res.Configuration
-import android.net.Uri
-import android.provider.Settings
 import java.util.Locale
 import kotlin.math.abs
 import androidx.compose.ui.platform.LocalConfiguration
@@ -20,8 +18,6 @@ import kotlinx.coroutines.CancellationException
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -57,7 +53,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
-import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
@@ -87,8 +82,6 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -243,75 +236,24 @@ private fun ScheduleApp(
     val context = LocalContext.current
     val updateScope = rememberCoroutineScope()
     var updateChecking by remember { mutableStateOf(false) }
-    var updateMessage by remember { mutableIntStateOf(0) }
     var newRelease by remember { mutableStateOf<ReleaseCheck.Release?>(null) }
-    var updateDownload by remember { mutableStateOf<Job?>(null) }
-    var downloadProgress by remember { mutableIntStateOf(0) }
-    var apkReady by rememberSaveable { mutableStateOf(false) }
-    fun openUpdateInstaller() {
-        runCatching {
-            val apk = ReleaseCheck.cachedApk(context)
-            check(apk.isFile)
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
-            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        }.onSuccess {
-            apkReady = false
-            updateMessage = 0
-        }.onFailure {
-            apkReady = false
-            updateMessage = R.string.update_install_failure
-        }
-    }
-    val allowUpdateInstall = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (context.packageManager.canRequestPackageInstalls() && apkReady) openUpdateInstaller()
-        else if (apkReady) updateMessage = R.string.update_install_permission
-    }
-    fun installUpdate() {
-        if (context.packageManager.canRequestPackageInstalls()) openUpdateInstaller()
-        else updateMessage = R.string.update_install_permission
-    }
-    fun downloadUpdate(release: ReleaseCheck.Release) {
-        if (updateDownload?.isActive == true) return
-        downloadProgress = 0
-        updateMessage = R.string.update_downloading
-        updateDownload = updateScope.launch {
-            try {
-                ReleaseCheck.download(context, release) { downloadProgress = it }
-                apkReady = true
-                installUpdate()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                updateMessage = R.string.update_download_failure
-            }
-        }
-    }
-    fun closeUpdate() {
-        updateDownload?.cancel()
-        updateMessage = 0
-    }
+    fun showUpdateToast(message: Int) =
+        android.widget.Toast.makeText(context, strings.getString(message), android.widget.Toast.LENGTH_SHORT).show()
     fun checkUpdate(manual: Boolean) {
-        if (updateChecking || updateDownload?.isActive == true) return
-        if (manual && apkReady && ReleaseCheck.cachedApk(context).isFile) {
-            installUpdate()
-            return
-        }
+        if (updateChecking || newRelease != null) return
         if (!ReleaseCheck.configured) {
-            if (manual) updateMessage = R.string.update_unconfigured
+            if (manual) showUpdateToast(R.string.update_unconfigured)
             return
         }
         updateChecking = true
         updateScope.launch {
             try {
                 newRelease = ReleaseCheck.latest()
-                if (newRelease != null || manual) {
-                    updateMessage = if (newRelease != null) R.string.update_available else R.string.update_latest
-                }
+                if (newRelease == null && manual) showUpdateToast(R.string.update_latest)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (manual) updateMessage = R.string.update_failure
+                if (manual) showUpdateToast(R.string.update_failure)
             } finally {
                 updateChecking = false
             }
@@ -600,7 +542,7 @@ private fun ScheduleApp(
             table?.let { visibleSlots(it, courses, changes, week).any { slot -> slot.meeting.day in 1..7 } } == true
         }
     } else hasImageBackground
-    val icons = listOf(MiuixIcons.Glass.HomeOutline, MiuixIcons.Glass.ListView, MiuixIcons.Glass.ClockOutline, MiuixIcons.Glass.SettingsOutline)
+    val icons = listOf(ScheduleIcons.HomeOutline, ScheduleIcons.ListView, ScheduleIcons.ClockOutline, ScheduleIcons.SettingsOutline)
     val navigationItems = titles.zip(icons) { title, icon -> GlassNavigationItem(icon, label = title) }
     val searchExpanded = activePage == Page.Search
     val searchAlpha = rememberGlassSearchBarAlpha(searchExpanded)
@@ -633,7 +575,7 @@ private fun ScheduleApp(
                     ScheduleDock(
                         liquid = options.liquidDock, items = titles, icons = icons, selectedIndex = dockTab,
                         backdrop = pageBackdrop, blurActive = blurActive, onItemSelected = onItemSelected,
-                        onSearchClick = if (pager.currentPage == HomeTab.Timetable.ordinal && !options.liquidDock) ({
+                        onSearchClick = if (dockTab == HomeTab.Timetable.ordinal && !options.liquidDock) ({
                             navJob?.cancel()
                             scope.launch {
                                 pager.scrollToPage(HomeTab.Timetable.ordinal)
@@ -669,35 +611,8 @@ private fun ScheduleApp(
                 val searchAlpha = rememberGlassSearchBarAlpha(searchExpanded)
                 val resultsState = rememberLazyListState()
                 CompositionLocalProvider(LocalScheduleBackdrop provides pageBackdrop) {
-                    RetainedDialog((updateMessage to newRelease).takeIf { isActive && updateMessage != 0 }) { (message, release), show, finish ->
-                        GlassDialog(
-                            show = show, onDismissFinished = finish, backdrop = pageBackdrop, title = stringResource(R.string.check_update),
-                            summary = when {
-                                release != null && message == R.string.update_available -> stringResource(message, release.tag)
-                                message == R.string.update_downloading -> stringResource(message, downloadProgress)
-                                else -> stringResource(message)
-                            },
-                            onDismissRequest = ::closeUpdate,
-                        ) {
-                            DialogActions {
-                                DialogAction(stringResource(if (message == R.string.update_downloading) R.string.cancel else R.string.close_dialog),
-                                    ::closeUpdate, Modifier.weight(1f), enabled = show)
-                                if (release != null && message in setOf(R.string.update_available, R.string.update_download_failure, R.string.update_install_failure)) {
-                                    DialogAction(stringResource(R.string.update_download_install), { downloadUpdate(release) },
-                                        Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show)
-                                } else if (message == R.string.update_install_permission) {
-                                    DialogAction(stringResource(R.string.update_allow_install), {
-                                        runCatching {
-                                            allowUpdateInstall.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                                Uri.fromParts("package", context.packageName, null)))
-                                        }.onFailure {
-                                            apkReady = false
-                                            updateMessage = R.string.update_install_failure
-                                        }
-                                    }, Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show)
-                                }
-                            }
-                        }
+                    RetainedDialog(newRelease.takeIf { isActive }) { release, show, finish ->
+                        key(release.tag) { ReleaseUpdateDialog(release, show, finish) { newRelease = null } }
                     }
                     val pageContent: @Composable (Int) -> Unit = { tab ->
                     // Each composed page records its own surface, including when two pages are visible.
@@ -833,9 +748,9 @@ private fun ScheduleApp(
                                                     CampusAccountButton(campusProfile, campusAvatar) { activePage = Page.CampusAccount }
                                                 } else if (!root) {
                                                     val icon = when {
-                                                        editor != null -> MiuixIcons.Glass.Close
-                                                        isRuntimeShaderSupported() -> MiuixIcons.Glass.ChevronBackward
-                                                        else -> MiuixIcons.Glass.Back
+                                                        editor != null -> ScheduleIcons.Close
+                                                        isRuntimeShaderSupported() -> ScheduleIcons.ChevronBackward
+                                                        else -> ScheduleIcons.Back
                                                     }
                                                     HeaderIcon(icon, if (editor != null) strings.getString(R.string.cancel) else strings.getString(R.string.back),
                                                         enabled = editor?.controls?.busy != true, action = ::requestBack)
@@ -849,23 +764,23 @@ private fun ScheduleApp(
                                                     root && tabPage == HomeTab.Timetable -> {
                                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                                             if (table != null && week != table.currentWeek(now.toLocalDate())) {
-                                                                HeaderIcon(MiuixIcons.Glass.TimeLapse, stringResource(R.string.return_to_week)) {
+                                                                HeaderIcon(ScheduleIcons.TimeLapse, stringResource(R.string.return_to_week)) {
                                                                     selectWeek(table.currentWeek(now.toLocalDate()))
                                                                 }
                                                             }
-                                                            if (rail || options.liquidDock) HeaderIcon(MiuixIcons.Glass.Search, strings.getString(R.string.search_courses)) { activePage = Page.Search }
-                                                            HeaderIcon(MiuixIcons.Glass.Import, strings.getString(R.string.import_table)) { activePage = Page.Sources }
-                                                            HeaderIcon(MiuixIcons.Glass.Add, strings.getString(R.string.add_course_manually)) {
+                                                            if (rail || options.liquidDock) HeaderIcon(ScheduleIcons.Search, strings.getString(R.string.search_courses)) { activePage = Page.Search }
+                                                            HeaderIcon(ScheduleIcons.Import, strings.getString(R.string.import_table)) { activePage = Page.Sources }
+                                                            HeaderIcon(ScheduleIcons.Add, strings.getString(R.string.add_course_manually)) {
                                                                 editingId = 0
                                                                 activePage = Page.Edit
                                                             }
                                                         }
                                                     }
                                                     page == Page.Detail && entry != null ->
-                                                        HeaderIcon(MiuixIcons.Glass.Edit, strings.getString(R.string.edit_course)) { activePage = Page.Edit }
+                                                        HeaderIcon(ScheduleIcons.Edit, strings.getString(R.string.edit_course)) { activePage = Page.Edit }
                                                     editor != null -> {
                                                         val controls = editor.controls
-                                                        HeaderIcon(MiuixIcons.Glass.Ok, if (controls?.busy == true) strings.getString(R.string.saving) else strings.getString(R.string.save),
+                                                        HeaderIcon(ScheduleIcons.Ok, if (controls?.busy == true) strings.getString(R.string.saving) else strings.getString(R.string.save),
                                                             enabled = controls?.canSave == true && !controls.busy) {
                                                             focusManager.clearFocus(force = true)
                                                             controls?.save?.invoke()
@@ -1377,8 +1292,8 @@ private fun ScheduleApp(
                             searchTopPadding = searchTopPadding,
                             horizontalInsetsModifier = searchHorizontalInsets,
                             blurEnabled = blurActive,
-                            searchIcon = MiuixIcons.Glass.Search,
-                            closeIcon = MiuixIcons.Glass.Close,
+                            searchIcon = ScheduleIcons.Search,
+                            closeIcon = ScheduleIcons.Close,
                             scrollOffset = {
                                 if (resultsState.firstVisibleItemIndex > 0) Float.MAX_VALUE
                                 else resultsState.firstVisibleItemScrollOffset.toFloat()

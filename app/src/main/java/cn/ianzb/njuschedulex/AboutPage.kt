@@ -45,13 +45,13 @@ private data class Library(val name: String, val details: String, val website: S
     val license: LicenseText = LicenseText.Apache)
 
 private fun runtimeLibraries(strings: android.content.res.Resources) = listOf(
-    Library("Miuix", "0.9.5-rc02 · Apache-2.0", "https://github.com/compose-miuix-ui/miuix"),
+    Library("Miuix", "0.9.5-rc04 · Apache-2.0", "https://github.com/compose-miuix-ui/miuix"),
     Library(strings.getString(R.string.jetpack_compose_androidx), "Compose 1.13.0-rc01 · Apache-2.0", "https://github.com/androidx/androidx"),
     Library("Room", "2.8.5 · Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/room"),
     Library("commonmark-java", "0.30.0 · BSD-2-Clause", "https://github.com/commonmark/commonmark-java", LicenseText.CommonMark),
     Library("Shizuku API", "13.1.5 · MIT", "https://github.com/RikkaApps/Shizuku-API", LicenseText.Shizuku),
     Library(strings.getString(R.string.compose_multiplatform_androidx), "Apache-2.0", "https://github.com/JetBrains/compose-multiplatform"),
-    Library(strings.getString(R.string.kotlin_and_annotations), "Kotlin 2.4.21 · Apache-2.0", "https://github.com/JetBrains/kotlin"),
+    Library(strings.getString(R.string.kotlin_and_annotations), "Kotlin 2.5.0 · Apache-2.0", "https://github.com/JetBrains/kotlin"),
     Library(strings.getString(R.string.kotlin_coroutines_serialization), "1.9.0 / 1.7.3 · Apache-2.0", "https://github.com/Kotlin"),
     Library("MaterialKolor", "6.0.0 · MIT", "https://github.com/jordond/MaterialKolor", LicenseText.MaterialKolor),
     Library("Material Color Utilities", "Apache-2.0", "https://github.com/material-foundation/material-color-utilities"),

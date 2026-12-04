@@ -10,9 +10,11 @@ commonmark-java 0.30.0
 Copyright (c) 2015, Robin Stocker
 BSD-2-Clause — https://github.com/commonmark/commonmark-java
 
-Miuix 0.9.5-rc02 (core, ui, blur, glass, glass-icons, material, nav, preference, squircle)
+Miuix 0.9.5-rc04 (core, ui, blur, glass, material, nav, preference, squircle)
 Copyright 2026, compose-miuix-ui contributors
-Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc02
+Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc04
+Navigation and action icons use the Miuix 0.9.5-rc02 Glass Regular vectors.
+Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc02/miuix-glass-icons
 
 AndroidX (Activity Compose 1.13.0, Lifecycle Runtime Compose 2.11.0, Room 2.8.5, Compose 1.13.0-rc01, and resolved AndroidX dependencies including Compose, Core, and SQLite)
 Copyright The Android Open Source Project
@@ -22,7 +24,7 @@ Compose Multiplatform and JetBrains AndroidX
 Copyright JetBrains s.r.o. and contributors. Upstream AndroidX copyrights remain with their respective owners.
 Apache-2.0 — https://github.com/JetBrains/compose-multiplatform
 
-Kotlin standard library 2.4.21 and JetBrains Annotations 23.0.0
+Kotlin standard library 2.5.0 and JetBrains Annotations 23.0.0
 Copyright JetBrains s.r.o. and contributors
 Apache-2.0 — https://github.com/JetBrains/kotlin
 Apache-2.0 — https://github.com/JetBrains/java-annotations
@@ -62,4 +64,4 @@ Nanna Timetable Flutter (Apache-2.0) informed the four NJU timetable entry point
 https://github.com/WheretoSleepinNJU/NJU-Class-Shedule-Flutter/tree/03ae14ef2799089248b930d8797e72869f8f9639
 
 The official Miuix GlassPage, AppContent, and component demos (Apache-2.0) informed the use of glass components and page layouts.
-https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc02
+https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc04

@@ -33,8 +33,6 @@ import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassCard
@@ -219,7 +217,7 @@ private fun MonthArrow(previous: Boolean, label: String, onClick: () -> Unit) {
     val pointsLeft = previous == (LocalLayoutDirection.current == LayoutDirection.Ltr)
     GlassIconButton(onClick = onClick, size = 44.dp, shadow = null,
         modifier = Modifier.semantics { contentDescription = label }) {
-        Icon(MiuixIcons.Glass.ChevronBackward, contentDescription = null,
+        Icon(ScheduleIcons.ChevronBackward, contentDescription = null,
             modifier = Modifier.size(24.dp).graphicsLayer { scaleX = if (pointsLeft) 1f else -1f },
             tint = MiuixTheme.colorScheme.onSurface)
     }
