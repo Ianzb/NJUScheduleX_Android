@@ -200,6 +200,7 @@ internal fun Input(
     value: String,
     modifier: Modifier = Modifier.fillMaxWidth(),
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
+    glass: Boolean = false,
     change: (String) -> Unit,
 ) {
     val state = rememberTextFieldState(initialText = value)
@@ -219,7 +220,8 @@ internal fun Input(
             }
         }
     }
-    TextField(state = state, modifier = modifier, label = label, lineLimits = lineLimits)
+    if (glass) top.yukonga.miuix.kmp.glass.GlassTextField(state = state, modifier = modifier, label = label, lineLimits = lineLimits)
+    else TextField(state = state, modifier = modifier, label = label, lineLimits = lineLimits)
 }
 
 @Composable

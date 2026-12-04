@@ -64,7 +64,8 @@ internal fun ScheduleSelectionButtons(
 @Composable
 internal fun NumberPreference(
     title: String, value: Int, range: IntRange,
-    enabled: Boolean = true, label: (Int) -> String = Int::toString, onChange: (Int) -> Unit,
+    enabled: Boolean = true, label: (Int) -> String = Int::toString,
+    preview: (@Composable (Int) -> Unit)? = null, onChange: (Int) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -77,6 +78,7 @@ internal fun NumberPreference(
         PickerDialog(title, onClose = { open = false }, show, finish, onConfirm = { onChange(draft); open = false }) {
             NumberPicker(draft, { draft = it }, Modifier.fillMaxWidth(), range = range, label = label, visibleItemCount = 3,
                 itemHeight = if (it) 32.dp else 42.dp)
+            preview?.invoke(draft)
         }
     }
 }
@@ -168,10 +170,10 @@ internal fun TimeRangeDialog(
         val range = "$startText-$endText"
         val error = if (valid) validationError(range) else strings.getString(R.string.end_after_start)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(strings.getString(R.string.starts_at, startText), { editingEnd = false }, Modifier.weight(1f), minHeight = 36.dp, insideMargin = PaddingValues(4.dp),
-                colors = if (!editingEnd) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors())
-            TextButton(strings.getString(R.string.ends_at, endText), { editingEnd = true }, Modifier.weight(1f), minHeight = 36.dp, insideMargin = PaddingValues(4.dp),
-                colors = if (editingEnd) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors())
+            DialogAction(strings.getString(R.string.starts_at, startText), { editingEnd = false }, Modifier.weight(1f),
+                if (editingEnd) GlassDialogButtonRole.Normal else GlassDialogButtonRole.Primary, enabled = show)
+            DialogAction(strings.getString(R.string.ends_at, endText), { editingEnd = true }, Modifier.weight(1f),
+                if (editingEnd) GlassDialogButtonRole.Primary else GlassDialogButtonRole.Normal, enabled = show)
         }
         fun setTime(value: Int) { if (editingEnd) end = value else start = value }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

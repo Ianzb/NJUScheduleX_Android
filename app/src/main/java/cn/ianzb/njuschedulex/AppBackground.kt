@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,6 +25,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.basic.Slider
@@ -33,13 +35,15 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
-private data class BackgroundOptions(val uri: String?, val opacity: Int, val blur: Int, val panelOpacity: Int)
+private data class BackgroundOptions(val uri: String?, val opacity: Int, val blur: Int, val panelOpacity: Int, val cardOpacity: Int)
 private fun SharedPreferences.backgroundOptions() = BackgroundOptions(
     getString("image", null), getInt("opacity", 45).coerceIn(0, 100), getInt("blur", 8).coerceIn(0, 24),
     getInt("panelOpacity", 60).coerceIn(35, 100),
+    getInt("cardOpacity", getInt("panelOpacity", 60)).coerceIn(0, 100),
 )
 
 internal val LocalBackgroundPanelAlpha = compositionLocalOf { 1f }
+internal val LocalBackgroundCardAlpha = compositionLocalOf { 1f }
 internal val LocalBackgroundImageBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
 @Composable
@@ -48,7 +52,7 @@ internal fun backgroundPanelColor(color: Color): Color =
 
 @Composable
 internal fun backgroundCardColors() = CardDefaults.defaultColors(
-    color = backgroundPanelColor(MiuixTheme.colorScheme.surfaceContainer),
+    color = MiuixTheme.colorScheme.surfaceContainer.let { it.copy(alpha = it.alpha * LocalBackgroundCardAlpha.current) },
 )
 
 @Composable
@@ -65,7 +69,7 @@ private fun backgroundPreferences(): Pair<SharedPreferences, BackgroundOptions> 
 }
 
 @Composable
-internal fun AppBackground(backdrop: LayerBackdrop?, content: @Composable (Boolean, Float) -> Unit) {
+internal fun AppBackground(backdrop: LayerBackdrop?, content: @Composable (Boolean, Float, Float) -> Unit) {
     val context = LocalContext.current.applicationContext
     val (_, options) = backgroundPreferences()
     val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, options.uri, context) {
@@ -84,12 +88,15 @@ internal fun AppBackground(backdrop: LayerBackdrop?, content: @Composable (Boole
     }
     val bitmap = image
     Box(Modifier.fillMaxSize()) {
-        if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop,
-            alpha = options.opacity / 100f,
-            modifier = Modifier.matchParentSize()
+        if (bitmap != null && options.opacity > 0) Box(
+            Modifier.matchParentSize()
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-                .blur(options.blur.dp))
-        content(bitmap != null && options.opacity > 0, options.panelOpacity / 100f)
+                .background(MiuixTheme.colorScheme.surface),
+        ) {
+            Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop,
+                alpha = options.opacity / 100f, modifier = Modifier.matchParentSize().blur(options.blur.dp))
+        }
+        content(bitmap != null && options.opacity > 0, options.panelOpacity / 100f, options.cardOpacity / 100f)
     }
 }
 
@@ -104,6 +111,7 @@ internal fun BackgroundPreference() {
     var opacity by rememberSaveable { mutableIntStateOf(options.opacity) }
     var blur by rememberSaveable { mutableIntStateOf(options.blur) }
     var panelOpacity by rememberSaveable { mutableIntStateOf(options.panelOpacity) }
+    var cardOpacity by rememberSaveable { mutableIntStateOf(options.cardOpacity) }
     fun release(old: String?) {
         if (old != null) runCatching {
             context.contentResolver.releasePersistableUriPermission(Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -134,26 +142,34 @@ internal fun BackgroundPreference() {
         opacity = options.opacity
         blur = options.blur
         panelOpacity = options.panelOpacity
+        cardOpacity = options.cardOpacity
         open = true
     })
     RetainedDialog(Unit.takeIf { open }) { _, show, finish ->
         GlassDialog(show = show, title = strings.getString(R.string.custom_background),
             backdrop = LocalScheduleBackdrop.current, onDismissRequest = ::cancel, onDismissFinished = finish) {
-            DialogScrollColumn(Modifier.heightIn(max = 260.dp)) {
-                ArrowPreference(title = strings.getString(R.string.background_select), onClick = { picker.launch(arrayOf("image/*")) })
-                if (draftUri != null) ArrowPreference(title = strings.getString(R.string.background_remove),
-                    onClick = { changeDraftImage(null) })
-                FormFields {
-                    val percentFormat = java.text.NumberFormat.getPercentInstance(strings.configuration.locales[0])
-                    Description("${strings.getString(R.string.background_opacity)} · ${percentFormat.format(opacity / 100.0)}")
-                    Slider(value = opacity.toFloat(), valueRange = 0f..100f,
-                        onValueChange = { opacity = it.roundToInt() })
-                    Description("${strings.getString(R.string.background_panel_opacity)} · ${percentFormat.format(panelOpacity / 100.0)}")
-                    Slider(value = panelOpacity.toFloat(), valueRange = 35f..100f,
-                        onValueChange = { panelOpacity = it.roundToInt() })
-                    Description("${strings.getString(R.string.background_blur)} · $blur")
-                    Slider(value = blur.toFloat(), valueRange = 0f..24f,
-                        onValueChange = { blur = it.roundToInt() })
+            DialogScrollColumn(Modifier.heightIn(max = 260.dp), spacing = ControlSpacing) {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    ArrowPreference(title = strings.getString(R.string.background_select), onClick = { picker.launch(arrayOf("image/*")) })
+                    if (draftUri != null) ArrowPreference(title = strings.getString(R.string.background_remove),
+                        onClick = { changeDraftImage(null) })
+                }
+                GlassCard(Modifier.fillMaxWidth()) {
+                    FormFields {
+                        val percentFormat = java.text.NumberFormat.getPercentInstance(strings.configuration.locales[0])
+                        Description("${strings.getString(R.string.background_opacity)} · ${percentFormat.format(opacity / 100.0)}")
+                        Slider(value = opacity.toFloat(), valueRange = 0f..100f,
+                            onValueChange = { opacity = it.roundToInt() })
+                        Description("${strings.getString(R.string.background_panel_opacity)} · ${percentFormat.format(panelOpacity / 100.0)}")
+                        Slider(value = panelOpacity.toFloat(), valueRange = 35f..100f,
+                            onValueChange = { panelOpacity = it.roundToInt() })
+                        Description("${strings.getString(R.string.background_card_opacity)} · ${percentFormat.format(cardOpacity / 100.0)}")
+                        Slider(value = cardOpacity.toFloat(), valueRange = 0f..100f,
+                            onValueChange = { cardOpacity = it.roundToInt() })
+                        Description("${strings.getString(R.string.background_blur)} · $blur")
+                        Slider(value = blur.toFloat(), valueRange = 0f..24f,
+                            onValueChange = { blur = it.roundToInt() })
+                    }
                 }
             }
             DialogActions {
@@ -164,6 +180,7 @@ internal fun BackgroundPreference() {
                         putInt("opacity", opacity)
                         putInt("blur", blur)
                         putInt("panelOpacity", panelOpacity)
+                        putInt("cardOpacity", cardOpacity)
                     }
                     if (originalUri != draftUri) release(originalUri)
                     originalUri = draftUri

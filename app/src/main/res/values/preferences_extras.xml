@@ -22,7 +22,7 @@
     <string name="background_select">选择图片</string>
     <string name="background_remove">恢复默认背景</string>
     <string name="background_opacity">图片不透明度</string>
-    <string name="background_panel_opacity">卡片与课表底色不透明度</string>
+    <string name="background_panel_opacity">课表底色不透明度</string>
     <string name="background_blur">图片模糊强度</string>
     <string name="background_open_failed">无法读取所选图片。</string>
     <string name="about_author">作者</string>

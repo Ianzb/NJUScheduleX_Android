@@ -22,7 +22,7 @@
     <string name="background_select">Choose image</string>
     <string name="background_remove">Restore default background</string>
     <string name="background_opacity">Image opacity</string>
-    <string name="background_panel_opacity">Card and timetable opacity</string>
+    <string name="background_panel_opacity">Timetable opacity</string>
     <string name="background_blur">Image blur</string>
     <string name="background_open_failed">Could not access the selected image.</string>
     <string name="about_author">Author</string>

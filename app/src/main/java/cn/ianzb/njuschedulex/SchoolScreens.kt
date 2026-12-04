@@ -37,6 +37,7 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
@@ -242,6 +243,7 @@ internal fun ImportPreview(
     onComplete: (Long, Boolean) -> Unit,
 ) {
     val strings = LocalResources.current
+    val isCalendar = sourceKey == CourseFileSource.Ics.name
     var term by rememberSaveable { mutableStateOf(imported.term) }
     var monday by rememberSaveable { mutableStateOf(imported.firstMonday.orEmpty()) }
     var chosenMonday by rememberSaveable { mutableStateOf(false) }
@@ -261,7 +263,7 @@ internal fun ImportPreview(
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val surface = MiuixTheme.colorScheme.surface
-    val actionBackdrop = if (LocalScheduleBackdrop.current != null) rememberLayerBackdrop(backgroundColor = surface) else null
+    val actionBackdrop = rememberScrollEdgeBackdrop(surface)
     var actionHeight by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
@@ -272,6 +274,11 @@ internal fun ImportPreview(
         }
         val normalized = term.trim()
         val (table, review) = repository.preview(sourceKey, normalized, imported.courses)
+        if (isCalendar && table != null && (table.firstMonday != imported.firstMonday ||
+                imported.periods?.let { it != table.periodTimes() } == true)) {
+            error = strings.getString(R.string.calendar_import_existing)
+            return
+        }
         existing = table
         beforeSync = table?.let { repository.reminderSnapshot(it.id) }
         changes = review
@@ -337,7 +344,8 @@ internal fun ImportPreview(
                         totalWeeks = it
                         chosenWeeks = true
                     }
-                    FirstWeekPreferences(parseMonday(monday), enabled = !busy, totalWeeks = totalWeeks) { date ->
+                    if (isCalendar) Description(strings.getString(R.string.calendar_import_time_summary))
+                    else FirstWeekPreferences(parseMonday(monday), enabled = !busy, totalWeeks = totalWeeks) { date ->
                         monday = date.toString()
                         chosenMonday = true
                         error = ""
@@ -348,7 +356,8 @@ internal fun ImportPreview(
             }
             if (imported.warnings > 0) item {
                 Group(strings.getString(R.string.import_read_warnings)) {
-                    Description(strings.getString(R.string.import_review_records, imported.warnings))
+                    Description(strings.getString(if (isCalendar) R.string.calendar_import_warning else R.string.import_review_records,
+                        imported.warnings))
                 }
             }
             if (reviewed) {
@@ -398,7 +407,7 @@ internal fun ImportPreview(
                     }
                     if (item.type == Change.Same) {
                         Box(Modifier.padding(horizontal = 12.dp)) { Description("$name · $status") }
-                    } else Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    } else Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp), colors = backgroundCardColors()) {
                         CheckboxPreference(
                             checked = index in selected,
                             onCheckedChange = { checked ->
@@ -484,21 +493,23 @@ private fun ImportFieldReview(
         show = show, onDismissFinished = finish, title = item.incoming?.course?.name ?: strings.getString(R.string.review_changes),
         backdrop = LocalScheduleBackdrop.current, onDismissRequest = close,
     ) {
-        DialogScrollList(Modifier.heightIn(max = 260.dp)) {
+        DialogScrollList(Modifier.heightIn(max = 260.dp), spacing = ControlSpacing) {
             itemsIndexed(item.fieldChanges) { _, change ->
-                FormFields {
-                    Text(strings.getString(change.field.labelRes), style = MiuixTheme.textStyles.body1)
-                    if (item.type == Change.New) Text(change.school, style = MiuixTheme.textStyles.body2)
-                    else {
-                        change.previous?.let {
-                            Text(strings.getString(R.string.previous_school_value, change.field.displayValue(it, strings).ifBlank { strings.getString(R.string.none) }), style = MiuixTheme.textStyles.body2)
+                GlassCard(Modifier.fillMaxWidth()) {
+                    FormFields {
+                        Text(strings.getString(change.field.labelRes), style = MiuixTheme.textStyles.body1)
+                        if (item.type == Change.New) Text(change.school, style = MiuixTheme.textStyles.body2)
+                        else {
+                            change.previous?.let {
+                                Text(strings.getString(R.string.previous_school_value, change.field.displayValue(it, strings).ifBlank { strings.getString(R.string.none) }), style = MiuixTheme.textStyles.body2)
+                            }
+                            Text(strings.getString(R.string.new_school_value, change.field.displayValue(change.school, strings).ifBlank { strings.getString(R.string.none) }), style = MiuixTheme.textStyles.body2)
+                            Text(strings.getString(R.string.local_value, change.field.displayValue(change.local, strings).ifBlank { strings.getString(R.string.none) }), style = MiuixTheme.textStyles.body2)
+                            if (change.conflict) CheckboxPreference(title = strings.getString(R.string.use_school_value),
+                                checked = change.field in overwrite, onCheckedChange = {
+                                    choose(if (it) overwrite + change.field else overwrite - change.field)
+                                })
                         }
-                        Text(strings.getString(R.string.new_school_value, change.field.displayValue(change.school, strings).ifBlank { strings.getString(R.string.none) }), style = MiuixTheme.textStyles.body2)
-                        Text(strings.getString(R.string.local_value, change.field.displayValue(change.local, strings).ifBlank { strings.getString(R.string.none) }), style = MiuixTheme.textStyles.body2)
-                        if (change.conflict) CheckboxPreference(title = strings.getString(R.string.use_school_value),
-                            checked = change.field in overwrite, onCheckedChange = {
-                                choose(if (it) overwrite + change.field else overwrite - change.field)
-                            })
                     }
                 }
             }
@@ -530,7 +541,7 @@ private fun ImportPreviewActions(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (error.isNotBlank()) {
-                Card(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                Card(Modifier.fillMaxWidth().padding(bottom = 8.dp), colors = backgroundCardColors()) {
                     Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { FieldError(error) }
                 }
             }

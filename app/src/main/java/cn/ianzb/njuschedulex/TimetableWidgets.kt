@@ -53,7 +53,7 @@ internal data class TimetableWidgetDay(val date: LocalDate, val lessons: List<To
 
 internal fun timetableWidgetViews(
     app: Context, widget: Int, range: TimetableWidgetRange, days: List<TimetableWidgetDay>,
-    now: LocalDateTime, font: Float, options: Bundle, timetable: PendingIntent, courseList: PendingIntent,
+    now: LocalDateTime, font: Float, options: Bundle, timetable: PendingIntent?, courseList: PendingIntent?,
 ): RemoteViews {
     val strings = app.scheduleResources()
     val dateFormat = DateTimeFormatter.ofPattern("MM/dd")
@@ -116,7 +116,7 @@ internal fun timetableWidgetViews(
                 cell.setContentDescription(R.id.timetable_widget_card,
                     listOfNotNull(entry.course.name, lesson.caption(strings),
                         strings.getString(R.string.in_class).takeIf { active }).joinToString(" · "))
-                cell.setOnClickPendingIntent(R.id.timetable_widget_card, widgetCourse(app, widget, entry.course.id))
+                if (timetable != null) cell.setOnClickPendingIntent(R.id.timetable_widget_card, widgetCourse(app, widget, entry.course.id))
                 column.addView(R.id.timetable_widget_lessons, cell)
             }
             val remaining = day.lessons.size - shown

@@ -23,8 +23,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class SettingsSection(val label: Int) {
     General(R.string.settings_tab_general), Timetable(R.string.tab_schedule),
@@ -44,6 +47,7 @@ internal fun SettingsPage(
     onOptions: (AppOptions) -> Unit,
     onTablePicker: () -> Unit,
     onRenameTable: suspend (Long, String) -> Unit,
+    onDeleteTable: (Timetable) -> Unit,
     onTermSettings: () -> Unit,
     onWeekDisplay: () -> Unit,
     onCourseFields: () -> Unit,
@@ -177,12 +181,17 @@ internal fun SettingsPage(
             },
             SettingsRow(R.string.pick_table) {
                 ArrowPreference(title = stringResource(R.string.pick_table), summary = table?.displayName(androidx.compose.ui.platform.LocalResources.current),
-                    enabled = table != null, onClick = onTablePicker)
+                    onClick = onTablePicker)
             },
             SettingsRow(R.string.rename_timetable) {
                 ArrowPreference(title = stringResource(R.string.rename_timetable),
                     enabled = table != null, onClick = { renameTable = true })
             },
+            if (table != null) SettingsRow(R.string.table_delete_current) {
+                BasicComponent(title = stringResource(R.string.table_delete_current),
+                    titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
+                    onClick = { onDeleteTable(table) })
+            } else null,
             SettingsRow(R.string.term_periods) {
                 ArrowPreference(title = stringResource(R.string.term_periods), enabled = table != null, onClick = onTermSettings)
             },
@@ -258,7 +267,7 @@ internal fun SettingsPage(
         if (section == SettingsSection.Timetable) settingsGroup(R.string.widget_settings,
             SettingsRow(R.string.widget_font_size) {
                 NumberPreference(stringResource(R.string.widget_font_size), options.widgetFontSize, widgetFontSizes,
-                    label = { "$it sp" }) { onOptions(options.copy(widgetFontSize = it)) }
+                    label = { "$it sp" }, preview = { WidgetFontPreview(it) }) { onOptions(options.copy(widgetFontSize = it)) }
             },
         )
         if (section == SettingsSection.Automation) settingsGroup(R.string.class_alarm_settings,
@@ -355,7 +364,7 @@ internal fun SettingsPage(
         val close = { if (!saving) renameTable = false }
         GlassDialog(show = show, onDismissFinished = finish, title = stringResource(R.string.rename_timetable),
             onDismissRequest = close, backdrop = LocalScheduleBackdrop.current, renderInRootScaffold = true) {
-            Input(stringResource(R.string.timetable_name), name) {
+            Input(stringResource(R.string.timetable_name), name, glass = true) {
                 name = it.take(60)
                 failed = false
             }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -39,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.LocalDateTime
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
 import top.yukonga.miuix.kmp.icon.glass.ChevronForward
@@ -98,12 +101,13 @@ internal fun TimetablePage(
                     val state = rememberLazyListState()
                     ScrollEdgeViewport(Modifier.fillMaxSize(), scrollOffset = {
                         if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat()
-                    }) { capture ->
+                    }, blurOnly = slots.isNotEmpty() && LocalBackgroundImageBackdrop.current != null) { capture ->
                         SlotList(slots, emptyList(), monday, active, onDetail,
                             contentPadding = PaddingValues(bottom = dockPadding + 12.dp), modifier = capture, state = state)
                     }
                 } else {
-                    WeekGrid(slots, periods, monday, now.toLocalDate(), active, display, dockPadding, onDetail)
+                    WeekGrid(slots, periods, monday, now.toLocalDate(), active, display, dockPadding,
+                        textureEnabled = page == weekPager.currentPage || page == weekPager.targetPage, open = onDetail)
                 }
             }
         }
@@ -203,28 +207,41 @@ private fun overlappingGroups(items: List<CourseSlot>): List<List<CourseSlot>> {
 private fun WeekGrid(
     slots: List<CourseSlot>, periods: List<String>, monday: LocalDate, today: LocalDate,
     active: Set<CourseSlot>, display: WeekDisplay, dockPadding: Dp,
+    textureEnabled: Boolean,
     open: (Long) -> Unit,
 ) {
     val strings = LocalResources.current
     val colors = MiuixTheme.colorScheme
-    val labelWidth = maxOf(40.dp, (display.fontSize * 3.1f).dp)
-    val rowHeight = display.rowHeight.dp
+    val labelWidth = maxOf(44.dp, (display.fontSize * 3.5f).dp)
+    val rowHeight = display.gridRowHeight
     val labelStyle = MiuixTheme.textStyles.footnote1.copy(fontSize = display.fontSize.sp)
     val headerHeight = maxOf(36.dp, (display.fontSize * 2.7f).dp)
-    val count = maxOf(12, periods.size, slots.maxOfOrNull { it.meeting.end } ?: 0)
+    val count = maxOf(periods.size, slots.maxOfOrNull { it.meeting.end } ?: 0)
     var group by remember { mutableStateOf<List<CourseSlot>>(emptyList()) }
+    val gap = 4.dp
+    val shape = RoundedCornerShape(9.dp)
+    val imageBackdrop = LocalBackgroundImageBackdrop.current
+    val textured = imageBackdrop != null && slots.isNotEmpty()
+    val cellBackdrop = imageBackdrop.takeIf { textured && textureEnabled }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(labelWidth), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(labelWidth).height(headerHeight)
+                .weekTexture(cellBackdrop, shape, 12f)
+                .then(if (textured) Modifier.background(
+                    colors.surfaceContainer.copy(alpha = LocalBackgroundPanelAlpha.current * 0.54f), shape,
+                ) else Modifier), contentAlignment = Alignment.Center) {
                 Text(strings.getString(R.string.periods), style = labelStyle)
             }
             (1..7).forEachIndexed { index, day ->
                 val date = monday.plusDays(index.toLong())
                 val highlight = date == today
                 Column(
-                    Modifier.weight(1f).height(headerHeight)
-                        .background(backgroundPanelColor(if (highlight) colors.primaryContainer else colors.surface),
-                            RoundedCornerShape(10.dp)),
+                    Modifier.weight(1f).height(headerHeight).weekTexture(cellBackdrop, shape, 12f)
+                        .background(backgroundPanelColor(if (highlight) colors.primaryContainer else
+                            if (textured) colors.surfaceContainer else colors.surface).let {
+                            if (cellBackdrop == null) it else it.copy(alpha = it.alpha * if (highlight) 0.78f else 0.54f)
+                        }, shape),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val foreground = if (highlight) colors.onPrimaryContainer else colors.onSurface
@@ -235,20 +252,33 @@ private fun WeekGrid(
             }
         }
         val scroll = rememberScrollState()
-        ScrollEdgeViewport(Modifier.fillMaxWidth().weight(1f), scrollOffset = { scroll.value.toFloat() }) { capture ->
-            Row(capture.fillMaxWidth().verticalScroll(scroll).padding(bottom = dockPadding + 12.dp)) {
-                Column(Modifier.width(labelWidth)) {
+        val rowPixels = with(LocalDensity.current) { rowHeight.toPx() }
+        val visibleRows by remember(scroll, rowPixels) {
+            derivedStateOf { (scroll.value / rowPixels).toInt()..((scroll.value + scroll.viewportSize) / rowPixels).toInt() + 2 }
+        }
+        ScrollEdgeViewport(Modifier.fillMaxWidth().weight(1f).weekTexture(cellBackdrop, shape, 16f),
+            scrollOffset = { scroll.value.toFloat() },
+            bottomOffset = if (textured) ({
+                (scroll.maxValue - scroll.value).takeIf { scroll.maxValue != Int.MAX_VALUE }?.toFloat() ?: 0f
+            }) else null,
+            bottomInset = dockPadding, blurOnly = textured) { capture ->
+            Row(capture.fillMaxWidth().verticalScroll(scroll).padding(bottom = dockPadding + 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Column(Modifier.width(labelWidth).then(if (textured) Modifier.background(
+                    colors.surfaceContainer.copy(alpha = LocalBackgroundPanelAlpha.current * 0.48f), shape,
+                ) else Modifier)) {
                     for (period in 1..count) {
                         Column(Modifier.height(rowHeight).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
                             Text(period.toString(), style = labelStyle)
-                            periods.getOrNull(period - 1)?.substringBefore('-')?.let { start ->
-                                Text(start, style = labelStyle, maxLines = 1)
+                            periods.getOrNull(period - 1)?.let { time ->
+                                Text(time.substringBefore('-'), style = labelStyle, maxLines = 1)
+                                if (display.showPeriodEnd) Text(time.substringAfter('-'), style = labelStyle, maxLines = 1)
                             }
                         }
                     }
                 }
                 for (day in 1..7) {
-                    Box(Modifier.weight(1f).height(rowHeight * count)) {
+                    Box(Modifier.weight(1f).height(rowHeight * count).clip(shape)) {
                         Column(Modifier.fillMaxSize()) {
                             repeat(count) {
                                 Box(Modifier.fillMaxWidth().height(rowHeight)
@@ -272,6 +302,7 @@ private fun WeekGrid(
                             WeekCourseTile(
                                 label, details, accent, ongoing != null, display,
                                 Modifier.offset(y = rowHeight * (first - 1)).fillMaxWidth().height(height),
+                                backdrop = cellBackdrop.takeIf { first - 1 <= visibleRows.last && last >= visibleRows.first },
                             ) {
                                 if (events.size == 1) open(slot.entry.course.id) else group = events
                             }
@@ -290,17 +321,32 @@ private fun WeekGrid(
     }
 }
 
+private fun Modifier.weekTexture(backdrop: Backdrop?, shape: Shape, radius: Float): Modifier =
+    if (backdrop == null) this else textureBlur(backdrop, shape, blurRadius = radius, noiseCoefficient = 0f)
+
 @Composable
 internal fun WeekCourseTile(
     title: String, details: List<String>, accent: Color, active: Boolean, display: WeekDisplay,
-    modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier, backdrop: Backdrop? = LocalBackgroundImageBackdrop.current, onClick: (() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val shape = RoundedCornerShape(9.dp)
     val background = if (active) colors.primaryContainer else courseTileBackground(accent)
-    val backgroundAlpha = LocalBackgroundPanelAlpha.current
+    val fillAlpha = display.fillOpacity / 100f
+    val backgroundAlpha = LocalBackgroundPanelAlpha.current * fillAlpha * if (backdrop == null) 1f else 0.73f
+    val decoration = when (display.cardStyle) {
+        WeekCardStyle.Stripe -> Modifier.drawCourseStripe(accent.copy(alpha = display.stripeOpacity / 100f), display.stripeWidth.dp)
+        WeekCardStyle.Outline -> Modifier.border(display.outlineWidth.dp, accent.copy(alpha = display.outlineOpacity / 100f), shape)
+        WeekCardStyle.Fill -> Modifier
+    }
+    val startPadding = when (display.cardStyle) {
+        WeekCardStyle.Stripe -> (display.stripeWidth + 2).dp
+        WeekCardStyle.Outline -> (display.outlineWidth + 2).dp
+        WeekCardStyle.Fill -> 4.dp
+    }
+    val edgePadding = if (display.cardStyle == WeekCardStyle.Outline) (display.outlineWidth + 2).dp else 4.dp
     val foreground = when {
-        active -> colors.onPrimaryContainer
+        active && backgroundAlpha == 1f -> colors.onPrimaryContainer
         backgroundAlpha < 1f -> colors.onSurface
         else -> courseTileForeground(background)
     }
@@ -318,11 +364,13 @@ internal fun WeekCourseTile(
     val style = MiuixTheme.textStyles.footnote1.copy(fontSize = display.fontSize.sp, lineHeight = lineHeight.sp)
     val inProgress = if (active) stringResource(R.string.week_course_in_progress) else ""
     Box(
-        modifier.padding(2.dp).clip(shape).background(backgroundPanelColor(background))
-            .then(if (active) Modifier.border(2.dp, colors.primary, shape).semantics { stateDescription = inProgress } else Modifier)
+        modifier.padding(vertical = 2.dp).clip(shape)
+            .weekTexture(backdrop, shape, 14f)
+            .background(background.copy(alpha = backgroundAlpha))
+            .then(if (active) Modifier.semantics { stateDescription = inProgress } else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .drawCourseStripe(if (active) colors.primary else accent)
-            .padding(start = 5.dp, end = 3.dp, top = 4.dp, bottom = 4.dp),
+            .then(decoration)
+            .padding(start = startPadding, end = edgePadding, top = edgePadding, bottom = edgePadding),
     ) {
         Text(text, modifier = Modifier.fillMaxWidth(), color = foreground, style = style,
             softWrap = true, overflow = TextOverflow.Ellipsis)
@@ -363,7 +411,7 @@ internal fun CourseSearchResults(
         state = listState,
     ) {
         items(results, key = { it.course.id }) { item ->
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = backgroundCardColors()) {
                 ArrowPreference(title = item.course.name, summary = item.course.teacher.takeIf(String::isNotBlank),
                     startAction = { CourseColorDot(item.courseAccent()) },
                     onClick = { open(item.course.id) })
@@ -380,6 +428,8 @@ internal fun CourseDetail(
     changes: List<ScheduleChange>,
     study: StudySnapshot,
     now: java.time.LocalDateTime,
+    automation: RuleSnapshot?,
+    onRule: (CourseRule) -> Unit,
     onWeek: (Int) -> Unit,
     openTask: (Long) -> Unit,
     openExam: (Long) -> Unit,
@@ -418,6 +468,9 @@ internal fun CourseDetail(
             }
         }
     }
+    if (automation != null) {
+        CourseAutomation(course.id, automation, now, onRule)
+    }
     val supplies = entry.itemsToBring()
     if (supplies.isNotEmpty()) Group(strings.getString(R.string.items)) {
         Description(supplies.joinToString(strings.listSeparator()))
@@ -439,7 +492,9 @@ internal fun CourseDetail(
             }
         }
     }
-    if (fields.none { it.field.id == SchoolNotesField } && sourceNotes.isNotBlank()) Group(strings.getString(R.string.school_notes)) {
+    if (fields.none { it.field.id == SchoolNotesField } && sourceNotes.isNotBlank()) Group(
+        strings.getString(if (table?.source == CourseFileSource.Ics.name) R.string.notes else R.string.school_notes),
+    ) {
         Description(sourceNotes)
     }
     val imported = entry.effectiveExamInfo()

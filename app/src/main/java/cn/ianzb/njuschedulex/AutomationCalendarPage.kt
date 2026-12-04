@@ -131,7 +131,7 @@ private fun CalendarDayEditor(
             GlassDropdownPreference(title = strings.getString(R.string.use_timetable_weekday), items = strings.weekdays(), selectedIndex = day - 1,
                 onSelectedIndexChange = { day = it + 1 }, backdrop = LocalScheduleBackdrop.current)
         }
-        Input(strings.getString(R.string.optional_name), label) { label = it.take(100) }
+        Input(strings.getString(R.string.optional_name), label, glass = true) { label = it.take(100) }
         if (error.isNotBlank()) FieldError(error)
         DialogActions {
             DialogAction(strings.getString(R.string.cancel), close, Modifier.weight(1f), enabled = show && !busy)

@@ -115,10 +115,12 @@ internal fun BackupPage(
             onDismissRequest = { if (!busy) pending = null },
         ) {
             Description(strings.getString(R.string.backup_save_copy))
-            SwitchPreference(
-                checked = useSettings, onCheckedChange = { useSettings = it }, title = strings.getString(R.string.restore_app_settings),
-                enabled = !busy,
-            )
+            top.yukonga.miuix.kmp.glass.GlassCard(Modifier.fillMaxWidth()) {
+                SwitchPreference(
+                    checked = useSettings, onCheckedChange = { useSettings = it }, title = strings.getString(R.string.restore_app_settings),
+                    enabled = show && !busy,
+                )
+            }
             DialogActions {
                 DialogAction(strings.getString(R.string.cancel), { if (!busy) pending = null }, Modifier.weight(1f))
                 DialogAction(strings.getString(R.string.restore), {

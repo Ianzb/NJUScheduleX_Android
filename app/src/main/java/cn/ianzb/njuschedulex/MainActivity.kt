@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.provider.Settings
 import java.util.Locale
 import kotlin.math.abs
 import androidx.compose.ui.platform.LocalConfiguration
@@ -19,6 +20,8 @@ import kotlinx.coroutines.CancellationException
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -54,6 +57,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
@@ -241,8 +245,58 @@ private fun ScheduleApp(
     var updateChecking by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableIntStateOf(0) }
     var newRelease by remember { mutableStateOf<ReleaseCheck.Release?>(null) }
+    var updateDownload by remember { mutableStateOf<Job?>(null) }
+    var downloadProgress by remember { mutableIntStateOf(0) }
+    var apkReady by rememberSaveable { mutableStateOf(false) }
+    fun openUpdateInstaller() {
+        runCatching {
+            val apk = ReleaseCheck.cachedApk(context)
+            check(apk.isFile)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }.onSuccess {
+            apkReady = false
+            updateMessage = 0
+        }.onFailure {
+            apkReady = false
+            updateMessage = R.string.update_install_failure
+        }
+    }
+    val allowUpdateInstall = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (context.packageManager.canRequestPackageInstalls() && apkReady) openUpdateInstaller()
+        else if (apkReady) updateMessage = R.string.update_install_permission
+    }
+    fun installUpdate() {
+        if (context.packageManager.canRequestPackageInstalls()) openUpdateInstaller()
+        else updateMessage = R.string.update_install_permission
+    }
+    fun downloadUpdate(release: ReleaseCheck.Release) {
+        if (updateDownload?.isActive == true) return
+        downloadProgress = 0
+        updateMessage = R.string.update_downloading
+        updateDownload = updateScope.launch {
+            try {
+                ReleaseCheck.download(context, release) { downloadProgress = it }
+                apkReady = true
+                installUpdate()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                updateMessage = R.string.update_download_failure
+            }
+        }
+    }
+    fun closeUpdate() {
+        updateDownload?.cancel()
+        updateMessage = 0
+    }
     fun checkUpdate(manual: Boolean) {
-        if (updateChecking) return
+        if (updateChecking || updateDownload?.isActive == true) return
+        if (manual && apkReady && ReleaseCheck.cachedApk(context).isFile) {
+            installUpdate()
+            return
+        }
         if (!ReleaseCheck.configured) {
             if (manual) updateMessage = R.string.update_unconfigured
             return
@@ -310,6 +364,7 @@ private fun ScheduleApp(
     var retry by remember { mutableIntStateOf(0) }
     var backupWorking by remember { mutableStateOf(false) }
     var editingRule by rememberSaveable { mutableLongStateOf(0) }
+    var ruleOrigin by rememberSaveable { mutableStateOf(Page.Root) }
     var rulePreset by rememberSaveable { mutableStateOf(RulePreset.Custom) }
     var changingMeeting by rememberSaveable { mutableLongStateOf(0) }
     var licenseText by rememberSaveable { mutableStateOf(LicenseText.Project) }
@@ -317,6 +372,8 @@ private fun ScheduleApp(
     var licenseFrom by rememberSaveable { mutableStateOf(Page.About) }
     val scope = rememberCoroutineScope()
     var alarmsToDismiss by remember { mutableStateOf<List<ManagedClockAlarm>>(emptyList()) }
+    var tableToDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deletingTable by remember { mutableStateOf(false) }
 
     fun selectRuleSection(section: Int, animate: Boolean = true) {
         if (animate) scope.launch { rulesPager.animateScrollToPage(section) }
@@ -482,6 +539,7 @@ private fun ScheduleApp(
             Page.Edit -> if (editingId != 0L) Page.Detail else Page.Root
             Page.Detail -> detailOrigin
             Page.ScheduleChange -> Page.Detail
+            Page.RulesEdit -> ruleOrigin
             Page.Task, Page.ExamEdit -> studyOrigin
             Page.Review -> Page.ExamEdit
             Page.LiveTemplate -> templateOrigin
@@ -500,6 +558,7 @@ private fun ScheduleApp(
             Page.Detail -> detailOrigin
             Page.Edit -> if (editingId == 0L) Page.Root else Page.Detail
             Page.ScheduleChange -> Page.Detail
+            Page.RulesEdit -> ruleOrigin
             Page.Task, Page.ExamEdit -> studyOrigin
             Page.Review -> Page.ExamEdit
             Page.LiveTemplate -> templateOrigin
@@ -535,6 +594,12 @@ private fun ScheduleApp(
     val surface = MiuixTheme.colorScheme.surface
     val blurActive = options.blur && isRuntimeShaderSupported()
     val pageBackdrop = if (blurActive) rememberLayerBackdrop(backgroundColor = surface) else null
+    var hasImageBackground by remember { mutableStateOf(false) }
+    val dockBlurOnly = if (hasImageBackground && dockTab == HomeTab.Timetable.ordinal && blurActive) {
+        remember(table, courses, changes, week) {
+            table?.let { visibleSlots(it, courses, changes, week).any { slot -> slot.meeting.day in 1..7 } } == true
+        }
+    } else hasImageBackground
     val icons = listOf(MiuixIcons.Glass.HomeOutline, MiuixIcons.Glass.ListView, MiuixIcons.Glass.ClockOutline, MiuixIcons.Glass.SettingsOutline)
     val navigationItems = titles.zip(icons) { title, icon -> GlassNavigationItem(icon, label = title) }
     val searchExpanded = activePage == Page.Search
@@ -563,7 +628,8 @@ private fun ScheduleApp(
                 if (!rail && !subpage) Box {
                     ScrollEdgeBand(pageBackdrop, top = false,
                         modifier = Modifier.matchParentSize().graphicsLayer { alpha = searchAlpha.value },
-                        solidEnd = true)
+                        solidEnd = true,
+                        blurOnly = dockBlurOnly)
                     ScheduleDock(
                         liquid = options.liquidDock, items = titles, icons = icons, selectedIndex = dockTab,
                         backdrop = pageBackdrop, blurActive = blurActive, onItemSelected = onItemSelected,
@@ -586,7 +652,8 @@ private fun ScheduleApp(
                 .background(surface),
             ) {
                 val imageBackdrop = if (blurActive) rememberLayerBackdrop() else null
-                AppBackground(imageBackdrop) { hasBackground, panelAlpha ->
+                AppBackground(imageBackdrop) { hasBackground, panelAlpha, cardAlpha ->
+                SideEffect { hasImageBackground = hasBackground }
                 NavDisplay(
                     backStack = stack, onBack = ::requestBack,
                     transition = if (skipRouteTransition) ScheduleInstantNavTransition else NavTransitions.MiuixDefault,
@@ -605,20 +672,29 @@ private fun ScheduleApp(
                     RetainedDialog((updateMessage to newRelease).takeIf { isActive && updateMessage != 0 }) { (message, release), show, finish ->
                         GlassDialog(
                             show = show, onDismissFinished = finish, backdrop = pageBackdrop, title = stringResource(R.string.check_update),
-                            summary = if (release != null && message == R.string.update_available)
-                                stringResource(message, release.tag) else stringResource(message),
-                            onDismissRequest = { updateMessage = 0 },
+                            summary = when {
+                                release != null && message == R.string.update_available -> stringResource(message, release.tag)
+                                message == R.string.update_downloading -> stringResource(message, downloadProgress)
+                                else -> stringResource(message)
+                            },
+                            onDismissRequest = ::closeUpdate,
                         ) {
                             DialogActions {
-                                DialogAction(stringResource(R.string.close_dialog), { updateMessage = 0 }, Modifier.weight(1f))
-                                if (release != null && message == R.string.update_available) {
-                                    DialogAction(stringResource(R.string.update_open), {
+                                DialogAction(stringResource(if (message == R.string.update_downloading) R.string.cancel else R.string.close_dialog),
+                                    ::closeUpdate, Modifier.weight(1f), enabled = show)
+                                if (release != null && message in setOf(R.string.update_available, R.string.update_download_failure, R.string.update_install_failure)) {
+                                    DialogAction(stringResource(R.string.update_download_install), { downloadUpdate(release) },
+                                        Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show)
+                                } else if (message == R.string.update_install_permission) {
+                                    DialogAction(stringResource(R.string.update_allow_install), {
                                         runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        }.onSuccess { updateMessage = 0 }.onFailure {
-                                            updateMessage = R.string.update_open_failure
+                                            allowUpdateInstall.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                Uri.fromParts("package", context.packageName, null)))
+                                        }.onFailure {
+                                            apkReady = false
+                                            updateMessage = R.string.update_install_failure
                                         }
-                                    }, Modifier.weight(1f), GlassDialogButtonRole.Primary)
+                                    }, Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show)
                                 }
                             }
                         }
@@ -851,6 +927,7 @@ private fun ScheduleApp(
                                             },
                                             LocalEditorActions provides editor,
                                             LocalBackgroundPanelAlpha provides if (pageHasBackground) panelAlpha else 1f,
+                                            LocalBackgroundCardAlpha provides if (pageHasBackground) cardAlpha else 1f,
                                             LocalBackgroundImageBackdrop provides imageBackdrop.takeIf { pageHasBackground },
                                         ) {
                                             when (page) {
@@ -901,10 +978,12 @@ private fun ScheduleApp(
                                                                     onAdd = { preset ->
                                                                         rulePreset = preset
                                                                         editingRule = 0
+                                                                        ruleOrigin = Page.Root
                                                                         activePage = Page.RulesEdit
                                                                     },
                                                                     onEdit = { rule ->
                                                                         editingRule = rule.id
+                                                                        ruleOrigin = Page.Root
                                                                         activePage = Page.RulesEdit
                                                                     },
                                                                     onToggle = { rule, enabled ->
@@ -938,6 +1017,7 @@ private fun ScheduleApp(
                                                             onOptions = onOptions,
                                                             onTablePicker = { picker = "table" },
                                                             onRenameTable = { id, name -> check(repository.dao.renameTable(id, name) == 1) },
+                                                            onDeleteTable = { if (!deletingTable) tableToDeleteId = it.id },
                                                             onTermSettings = { activePage = Page.TermSettings },
                                                             onWeekDisplay = { activePage = Page.WeekDisplay },
                                                             onCourseFields = { activePage = Page.CourseFieldPresets },
@@ -966,6 +1046,18 @@ private fun ScheduleApp(
                                                     CourseDetail(current, table, changes,
                                                         study = study,
                                                         now = now,
+                                                        automation = table?.let { active ->
+                                                            RuleSnapshot(active, courses, rules, changes, study,
+                                                                options.islandPresets.takeIf {
+                                                                    options.liveNotificationStyle == LiveNotificationStyle.XiaomiIsland
+                                                                }.orEmpty())
+                                                        },
+                                                        onRule = { rule ->
+                                                            editingRule = rule.id
+                                                            rulePreset = RulePreset.Custom
+                                                            ruleOrigin = Page.Detail
+                                                            activePage = Page.RulesEdit
+                                                        },
                                                         onWeek = { selectWeek(it); selectTab(HomeTab.Timetable.ordinal); activePage = Page.Root },
                                                         openTask = { openStudy(false, it, current.course.id) },
                                                         openExam = { openStudy(true, it, current.course.id) },
@@ -1216,6 +1308,35 @@ private fun ScheduleApp(
                         if (isActive) UnsavedEditorDialog(editor)
                     }
                     if (isActive && page == Page.Root) {
+                        RetainedDialog(tables?.firstOrNull { it.id == tableToDeleteId }) { pending, show, finish ->
+                            ConfirmDialog(show, strings.getString(R.string.table_delete_current),
+                                strings.getString(R.string.table_delete_warning, pending.displayName(strings)),
+                                close = { tableToDeleteId = null }, finish = finish,
+                                confirmLabel = strings.getString(R.string.table_delete),
+                                confirmRole = GlassDialogButtonRole.Destructive,
+                            ) {
+                                deletingTable = true
+                                scope.launch {
+                                    try {
+                                        val wasActive = table?.id == pending.id
+                                        val ids = repository.removeTimetable(pending.id)
+                                        if (wasActive) {
+                                            val remaining = repository.dao.allTables()
+                                            activate(options.timetableSort.order(remaining, strings).firstOrNull()?.id ?: 0L)
+                                        }
+                                        if (context.advancedBackend() != AdvancedBackend.None) {
+                                            alarmsToDismiss = ids.flatMap { reminders.obsoleteManagedAlarms(it) }
+                                        }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        android.widget.Toast.makeText(context, R.string.table_change_failed, android.widget.Toast.LENGTH_SHORT).show()
+                                    } finally {
+                                        deletingTable = false
+                                    }
+                                }
+                            }
+                        }
                         RetainedDialog(alarmsToDismiss.takeIf(List<ManagedClockAlarm>::isNotEmpty)) { pending, show, finish ->
                             ConfirmDialog(show = show, title = strings.getString(R.string.advanced_dismiss_alarms),
                                 summary = strings.getString(R.string.advanced_dismiss_alarms_summary,
@@ -1276,10 +1397,11 @@ private fun ScheduleApp(
                             "week" -> ChoiceDialog(strings.getString(R.string.choose_week),
                                 (1..(table?.totalWeeks ?: DefaultTermWeeks)).map { strings.getString(R.string.week_number, it) },
                                 { picker = null }, show, finish) { selectWeek(it + 1) }
-                            "table" -> TimetablePicker(tables.orEmpty(), table?.id, close = { picker = null }, show, finish) { chosen ->
-                                activate(chosen)
-                                picker = null
-                            }
+                            "table" -> TimetablePicker(tables.orEmpty(), table?.id, options.timetableSort,
+                                onSort = { onOptions(options.copy(timetableSort = it)) }, close = { picker = null }, show, finish,
+                                pick = { chosen -> activate(chosen); picker = null },
+                                create = repository::createTimetable,
+                            )
                         }
                     }
                     }
@@ -1362,9 +1484,11 @@ internal fun ChoiceDialog(title: String, choices: List<String>, close: () -> Uni
             if (index != null) choose(index)
         },
     ) {
-        DialogScrollList(Modifier.heightIn(max = 360.dp)) {
+        DialogScrollList(Modifier.heightIn(max = 360.dp), spacing = ControlSpacing) {
             items(choices.size) { index ->
-                ArrowPreference(title = choices[index], enabled = show, onClick = { selection = index; close() })
+                GlassCard(Modifier.fillMaxWidth()) {
+                    ArrowPreference(title = choices[index], enabled = show, onClick = { selection = index; close() })
+                }
             }
         }
         DialogAction(strings.getString(R.string.close), close, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = show)
@@ -1373,7 +1497,8 @@ internal fun ChoiceDialog(title: String, choices: List<String>, close: () -> Uni
 
 @Composable
 internal fun ConfirmDialog(show: Boolean, title: String, summary: String, close: () -> Unit,
-    finish: () -> Unit = {}, confirm: () -> Unit,
+    finish: () -> Unit = {}, confirmLabel: String? = null, confirmRole: GlassDialogButtonRole = GlassDialogButtonRole.Primary,
+    confirm: () -> Unit,
 ) {
     val strings = LocalResources.current
     var confirmed by remember { mutableStateOf(false) }
@@ -1386,8 +1511,8 @@ internal fun ConfirmDialog(show: Boolean, title: String, summary: String, close:
         }) {
         DialogActions {
             DialogAction(strings.getString(R.string.cancel), close, Modifier.weight(1f), enabled = show)
-            DialogAction(strings.getString(R.string.confirm), { confirmed = true; close() },
-                Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show)
+            DialogAction(confirmLabel ?: strings.getString(R.string.confirm), { confirmed = true; close() },
+                Modifier.weight(1f), confirmRole, enabled = show)
         }
     }
 }

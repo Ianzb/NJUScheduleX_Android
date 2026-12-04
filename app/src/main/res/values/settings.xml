@@ -32,8 +32,6 @@
     <string name="update_latest">当前已是最新版本。</string>
     <string name="update_failure">检查更新失败，请稍后重试。</string>
     <string name="update_available">发现新版本 %1$s</string>
-    <string name="update_open">查看新版本</string>
-    <string name="update_open_failure">无法打开发布页面，请检查是否安装了浏览器。</string>
     <string name="rules_reminders">自动化</string>
     <string name="rules_tasks">待办</string>
     <string name="rules_exams">考试</string>

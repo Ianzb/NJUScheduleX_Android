@@ -351,13 +351,15 @@ internal fun MultiChoicePreference(
                 draft = arrayListOf()
             }
             DialogScrollColumn(Modifier.heightIn(max = 180.dp)) {
-                values.forEachIndexed { index, label ->
-                    val number = index + 1
-                    groupHeadings[index]?.let { SmallTitle(it) }
-                    CheckboxPreference(title = label, checked = number in draft,
-                        enabled = number in draft || draft.size < maxSelected, onCheckedChange = {
-                        draft = ArrayList(if (it) draft + number else draft - number)
-                    })
+                top.yukonga.miuix.kmp.glass.GlassCard(Modifier.fillMaxWidth()) {
+                    values.forEachIndexed { index, label ->
+                        val number = index + 1
+                        groupHeadings[index]?.let { SmallTitle(it) }
+                        CheckboxPreference(title = label, checked = number in draft,
+                            enabled = number in draft || draft.size < maxSelected, onCheckedChange = {
+                                draft = ArrayList(if (it) draft + number else draft - number)
+                            })
+                    }
                 }
             }
             DialogActions {

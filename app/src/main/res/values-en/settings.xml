@@ -32,8 +32,6 @@
     <string name="update_latest">You are using the latest release.</string>
     <string name="update_failure">Could not check releases. Please try again later.</string>
     <string name="update_available">Release %1$s is available</string>
-    <string name="update_open">Open release page</string>
-    <string name="update_open_failure">Could not open the release page. Check that a web browser is installed.</string>
     <string name="rules_reminders">Automation</string>
     <string name="rules_tasks">Tasks</string>
     <string name="rules_exams">Exams</string>

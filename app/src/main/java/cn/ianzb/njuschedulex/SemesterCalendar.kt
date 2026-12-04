@@ -26,6 +26,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -120,12 +121,14 @@ internal fun CalendarExport(table: Timetable, entries: List<CourseEntry>, change
                 if (filename != null) export.launch(filename)
             }) {
             DialogScrollColumn(Modifier.heightIn(max = 240.dp)) {
-                SwitchPreference(title = strings.getString(R.string.calendar_include_place), checked = includePlace,
-                    onCheckedChange = { includePlace = it })
-                SwitchPreference(title = strings.getString(R.string.calendar_include_teacher), checked = includeTeacher,
-                    onCheckedChange = { includeTeacher = it })
-                SwitchPreference(title = strings.getString(R.string.calendar_include_notes), checked = includeNotes,
-                    onCheckedChange = { includeNotes = it })
+                GlassCard(Modifier.fillMaxWidth()) {
+                    SwitchPreference(title = strings.getString(R.string.calendar_include_place), checked = includePlace,
+                        onCheckedChange = { includePlace = it })
+                    SwitchPreference(title = strings.getString(R.string.calendar_include_teacher), checked = includeTeacher,
+                        onCheckedChange = { includeTeacher = it })
+                    SwitchPreference(title = strings.getString(R.string.calendar_include_notes), checked = includeNotes,
+                        onCheckedChange = { includeNotes = it })
+                }
             }
             DialogActions {
                 DialogAction(strings.getString(R.string.cancel), { showOptions = false }, Modifier.weight(1f), enabled = show)

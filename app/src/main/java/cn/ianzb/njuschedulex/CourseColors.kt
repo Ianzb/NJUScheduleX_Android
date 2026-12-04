@@ -25,7 +25,6 @@ import top.yukonga.miuix.kmp.basic.HsvHueSlider
 import top.yukonga.miuix.kmp.basic.HsvSaturationSlider
 import top.yukonga.miuix.kmp.basic.HsvValueSlider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -105,7 +104,7 @@ internal fun CourseColorPreference(
                 Text(stringResource(R.string.course_color_brightness), style = MiuixTheme.textStyles.body2)
                 HsvValueSlider(hue, saturation, value, { value = it; updateColor() })
             }
-            TextButton(
+            DialogAction(
                 stringResource(R.string.course_color_reset),
                 onClick = {
                     draftArgb = automaticArgb
@@ -116,7 +115,7 @@ internal fun CourseColorPreference(
                     automatic = true
                 },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                enabled = !automatic,
+                enabled = show && !automatic,
             )
             DialogActions {
                 DialogAction(stringResource(R.string.cancel_first_week), { open = false }, Modifier.weight(1f))
@@ -135,8 +134,8 @@ internal fun courseTileBackground(accent: Color): Color = lerp(MiuixTheme.colorS
 internal fun courseTileForeground(background: Color): Color =
     if (background.luminance() >= 0.179f) Color.Black else Color.White
 
-internal fun Modifier.drawCourseStripe(accent: Color): Modifier = drawBehind {
-    val width = 3.dp.toPx()
+internal fun Modifier.drawCourseStripe(accent: Color, thickness: androidx.compose.ui.unit.Dp): Modifier = drawBehind {
+    val width = thickness.toPx().coerceAtMost(size.width)
     val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
     drawRect(accent, topLeft = Offset(left, 0f), size = Size(width, size.height))
 }

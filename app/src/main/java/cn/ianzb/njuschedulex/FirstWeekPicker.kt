@@ -37,8 +37,9 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -134,7 +135,9 @@ internal fun CalendarDateDialog(
         insideMargin = DpSize(24.dp, if (compact) 12.dp else 24.dp),
     ) {
         DialogScrollColumn(calendarSize) {
-            CalendarMonth(choice, mondaysOnly, dates) { date = it.toEpochDay() }
+            GlassCard(Modifier.fillMaxWidth()) {
+                CalendarMonth(choice, mondaysOnly, dates) { date = it.toEpochDay() }
+            }
         }
         DialogActions {
             DialogAction(stringResource(R.string.cancel_first_week), onClose, Modifier.weight(1f), enabled = show)
@@ -214,7 +217,8 @@ private fun CalendarMonth(selected: LocalDate, mondaysOnly: Boolean, dates: Clos
 @Composable
 private fun MonthArrow(previous: Boolean, label: String, onClick: () -> Unit) {
     val pointsLeft = previous == (LocalLayoutDirection.current == LayoutDirection.Ltr)
-    IconButton(onClick = onClick, modifier = Modifier.size(44.dp).semantics { contentDescription = label }) {
+    GlassIconButton(onClick = onClick, size = 44.dp, shadow = null,
+        modifier = Modifier.semantics { contentDescription = label }) {
         Icon(MiuixIcons.Glass.ChevronBackward, contentDescription = null,
             modifier = Modifier.size(24.dp).graphicsLayer { scaleX = if (pointsLeft) 1f else -1f },
             tint = MiuixTheme.colorScheme.onSurface)

@@ -31,13 +31,20 @@ internal fun CourseFilePicker(onRead: (CourseFileSource, IncomingSchedule) -> Un
                 val schedule = withContext(Dispatchers.IO) {
                     val data = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readNBytes(4_000_001) }
                     require(data.size <= 4_000_000)
-                    readCourseFile(selected, data.toString(Charsets.UTF_8))
+                    val calendarName = if (selected == CourseFileSource.Ics) {
+                        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                            ?.replace(Regex("\\.ics$", RegexOption.IGNORE_CASE), "").orEmpty()
+                            .ifBlank { strings.getString(R.string.calendar_import_default_name) }
+                    } else ""
+                    readCourseFile(selected, data.toString(Charsets.UTF_8), calendarName)
                 }
                 onRead(selected, schedule)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                feedback = strings.getString(R.string.course_file_read_failed, strings.getString(selected.labelRes))
+            } catch (failure: Exception) {
+                feedback = if (failure is CalendarTooManyPeriods) strings.getString(R.string.calendar_import_too_many_periods)
+                    else strings.getString(R.string.course_file_read_failed, strings.getString(selected.labelRes))
             } finally {
                 busy = false
             }

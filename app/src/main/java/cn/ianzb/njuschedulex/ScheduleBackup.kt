@@ -50,6 +50,7 @@ internal data class AppOptions(
     val widgetFontSize: Int = DefaultWidgetFontSize,
     val islandPresets: Map<LivePhase, LiveText> = emptyMap(),
     val monetColor: Int? = null,
+    val timetableSort: TimetableSort = TimetableSort.Newest,
 ) {
     fun save(prefs: SharedPreferences) = prefs.edit {
         if (monetColor == null) remove("monetColor") else putInt("monetColor", monetColor)
@@ -67,6 +68,7 @@ internal data class AppOptions(
         putString("classAlarmMode", classAlarmMode.name)
         putString(ClassQuietControl.KEY, classQuietControl.name)
         putInt("widgetFontSize", widgetFontSize)
+        putString("timetableSort", timetableSort.name)
     }
 
     companion object {
@@ -86,6 +88,7 @@ internal data class AppOptions(
             classAlarmMode = ClassAlarmMode.fromName(prefs.getString("classAlarmMode", null)),
             classQuietControl = ClassQuietControl.read(prefs),
             widgetFontSize = prefs.getInt("widgetFontSize", DefaultWidgetFontSize).coerceIn(widgetFontSizes),
+            timetableSort = TimetableSort.read(prefs.getString("timetableSort", null)),
             weekDisplay = WeekDisplay.decode(prefs.getString("weekDisplay", null)?.let { raw ->
                 runCatching { JSONObject(raw) }.getOrNull()
             }),
@@ -144,6 +147,7 @@ internal object BackupCodec {
             put("classAlarmMode", file.options.classAlarmMode.name)
             put(ClassQuietControl.KEY, file.options.classQuietControl.name)
             put("widgetFontSize", file.options.widgetFontSize)
+            put("timetableSort", file.options.timetableSort.name)
             file.options.monetColor?.let { put("monetColor", it) }
         })
         put("timetables", JSONArray(file.tables.map { item ->
@@ -213,6 +217,7 @@ internal object BackupCodec {
             classAlarmMode = ClassAlarmMode.fromName(settings.optString("classAlarmMode")),
             classQuietControl = ClassQuietControl.fromName(settings.optString(ClassQuietControl.KEY)),
             widgetFontSize = settings.optInt("widgetFontSize", DefaultWidgetFontSize).coerceIn(widgetFontSizes),
+            timetableSort = TimetableSort.read(settings.optString("timetableSort")),
         )
         val tables = root.getJSONArray("timetables").mapObjects { objectTable ->
             val source = objectTable.string("source")

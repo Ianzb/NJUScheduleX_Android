@@ -16,7 +16,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.util.Base64
 import kotlinx.coroutines.*
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -131,11 +131,11 @@ internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -
             DialogScrollColumn(Modifier.heightIn(max = 260.dp), spacing = 8.dp) {
                 if (confirm == null) {
                     Description(strings.getString(R.string.webdav_help))
-                    TextField(value = folder, onValueChange = { folder = it }, label = strings.getString(R.string.webdav_folder),
+                    GlassTextField(value = folder, onValueChange = { folder = it }, label = strings.getString(R.string.webdav_folder),
                         modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
-                    TextField(value = username, onValueChange = { username = it }, label = strings.getString(R.string.webdav_username),
+                    GlassTextField(value = username, onValueChange = { username = it }, label = strings.getString(R.string.webdav_username),
                         modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
-                    TextField(value = password, onValueChange = { password = it }, label = strings.getString(R.string.webdav_password),
+                    GlassTextField(value = password, onValueChange = { password = it }, label = strings.getString(R.string.webdav_password),
                         modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
                         visualTransformation = PasswordVisualTransformation())
                 } else Description(strings.getString(if (confirm) R.string.webdav_confirm_upload else R.string.webdav_confirm_restore))

@@ -66,6 +66,8 @@ internal fun ScrollEdgeBand(
     modifier: Modifier = Modifier,
     color: Color = MiuixTheme.colorScheme.surface,
     solidEnd: Boolean = false,
+    visibility: () -> Float = { 1f },
+    blurOnly: Boolean = LocalBackgroundImageBackdrop.current != null,
 ) {
     val direction = if (top) ProgressiveBlur.Top else ProgressiveBlur.Bottom
     val strength = if (solidEnd) 1f else if (backdrop != null) 0.68f else 0.95f
@@ -74,18 +76,27 @@ internal fun ScrollEdgeBand(
         if (top) Brush.verticalGradient(0f to tint, 1f to Color.Transparent)
         else Brush.verticalGradient(0f to Color.Transparent, 0.7f to tint, 1f to tint)
     }
-    Box(modifier
-        .then(if (backdrop == null) Modifier else Modifier.progressiveTextureBlur(
+    if (backdrop != null && blurOnly) {
+        val radius = 20f * visibility().coerceIn(0f, 1f)
+        if (radius > 0f) Box(modifier.progressiveTextureBlur(
             backdrop = backdrop, shape = RectangleShape, gradient = direction,
-            blurRadius = 20f, noiseCoefficient = 0f,
+            blurRadius = radius, noiseCoefficient = 0f,
         ))
-        .background(brush))
+    } else {
+        Box(modifier.graphicsLayer { alpha = visibility().coerceIn(0f, 1f) }
+            .then(if (backdrop == null) Modifier else Modifier.progressiveTextureBlur(
+                backdrop = backdrop, shape = RectangleShape, gradient = direction,
+                blurRadius = 20f, noiseCoefficient = 0f,
+            ))
+            .background(brush))
+    }
 }
 
 @Composable
 internal fun rememberScrollEdgeBackdrop(backgroundColor: Color = MiuixTheme.colorScheme.surface): LayerBackdrop? {
     val enabled = LocalScheduleBackdrop.current != null
-    return if (enabled) rememberLayerBackdrop(backgroundColor = backgroundColor) else null
+    val background = if (LocalBackgroundImageBackdrop.current != null) Color.Unspecified else backgroundColor
+    return if (enabled) rememberLayerBackdrop(backgroundColor = background) else null
 }
 
 @Composable
@@ -93,22 +104,27 @@ internal fun ScrollEdgeViewport(
     modifier: Modifier = Modifier,
     scrollOffset: () -> Float,
     captureContent: Boolean = true,
+    bottomOffset: (() -> Float)? = null,
+    bottomInset: Dp = 0.dp,
+    blurOnly: Boolean = LocalBackgroundImageBackdrop.current != null,
     content: @Composable (Modifier) -> Unit,
 ) {
-    val imageBackdrop = LocalBackgroundImageBackdrop.current
     val surface = MiuixTheme.colorScheme.surface
-    val backdrop = if (captureContent) {
-        rememberScrollEdgeBackdrop(if (imageBackdrop == null) surface else Color.Unspecified)
-    } else null
-    val edgeBackdrop = if (imageBackdrop != null && backdrop != null)
-        rememberCombinedBackdrop(imageBackdrop, backdrop) else backdrop
+    val underlay = LocalBackgroundImageBackdrop.current
+    val backdrop = if (captureContent) rememberScrollEdgeBackdrop(surface) else null
+    val edgeBackdrop = if (underlay != null && backdrop != null)
+        rememberCombinedBackdrop(underlay, backdrop) else backdrop
     val rampDistance = with(LocalDensity.current) { ScrollEdgeHeight.toPx() }
     Box(modifier.clipToBounds()) {
         content(Modifier.then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop)))
         ScrollEdgeBand(edgeBackdrop, top = true, solidEnd = true,
             color = backgroundPanelColor(surface),
-            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(ScrollEdgeHeight)
-                .graphicsLayer { alpha = (scrollOffset() / rampDistance).coerceIn(0f, 1f) })
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(ScrollEdgeHeight),
+            visibility = { scrollOffset() / rampDistance }, blurOnly = blurOnly)
+        if (bottomOffset != null) ScrollEdgeBand(edgeBackdrop, top = false, solidEnd = true,
+            color = backgroundPanelColor(surface),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = bottomInset).height(ScrollEdgeHeight),
+            visibility = { bottomOffset() / rampDistance }, blurOnly = blurOnly)
     }
 }
 
@@ -215,37 +231,6 @@ internal fun DialogActions(content: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(ControlSpacing), verticalAlignment = Alignment.CenterVertically,
         content = content)
-}
-
-@Composable
-internal fun TimetablePicker(
-    tables: List<Timetable>, activeId: Long?, close: () -> Unit, show: Boolean, finish: () -> Unit, pick: (Long) -> Unit,
-) {
-    GlassDialog(
-        show = show, onDismissFinished = finish, title = stringResource(R.string.pick_table),
-        backdrop = LocalScheduleBackdrop.current, onDismissRequest = close,
-    ) {
-        DialogScrollList(
-            modifier = Modifier.heightIn(max = 340.dp),
-            spacing = ControlSpacing,
-            contentPadding = PaddingValues(bottom = 4.dp),
-        ) {
-            items(tables.size, key = { tables[it].id }) { index ->
-                val table = tables[index]
-                GlassCard(Modifier.fillMaxWidth()) {
-                    ArrowPreference(
-                        title = table.displayName(androidx.compose.ui.platform.LocalResources.current),
-                        summary = if (table.id == activeId) stringResource(R.string.table_active) else null,
-                        enabled = show, onClick = { pick(table.id) },
-                    )
-                }
-            }
-        }
-        DialogAction(
-            stringResource(R.string.close_dialog),
-            close, Modifier.fillMaxWidth().padding(top = 12.dp),
-        )
-    }
 }
 
 // Bottom-bar layout adapted from MiuixGuiTemplate and the Miuix example.

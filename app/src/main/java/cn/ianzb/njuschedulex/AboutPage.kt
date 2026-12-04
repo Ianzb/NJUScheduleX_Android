@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -126,6 +127,10 @@ internal fun AboutPage(
                         GlassCard(Modifier.fillMaxWidth()) {
                             val sourceCodeUrl = strings.getString(R.string.about_source_code_url)
                             ArrowPreference(title = strings.getString(R.string.about_author), summary = "Ianzb",
+                                startAction = {
+                                    Image(painterResource(R.drawable.developer_avatar), contentDescription = null,
+                                        modifier = Modifier.size(40.dp).squircleClip(cornerRadius = 12.dp))
+                                },
                                 onClick = { runCatching { uriHandler.openUri("https://github.com/Ianzb") } })
                             ArrowPreference(title = strings.getString(R.string.about_contributors),
                                 onClick = { runCatching { uriHandler.openUri("$sourceCodeUrl/graphs/contributors") } })

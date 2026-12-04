@@ -106,6 +106,9 @@ abstract class ScheduleDao {
     @Insert
     abstract suspend fun insertTable(table: Timetable): Long
 
+    @Query("DELETE FROM Timetable WHERE id = :id")
+    abstract suspend fun deleteTable(id: Long)
+
     @Update
     abstract suspend fun updateTable(table: Timetable)
 
@@ -372,6 +375,21 @@ private fun termIdentity(term: String): String {
 }
 
 class ScheduleRepository(private val db: ScheduleDatabase) {
+    internal suspend fun createTimetable(name: String): Long = db.withTransaction {
+        val display = name.trim()
+        require(display.isNotEmpty() && display.length <= 80)
+        val usedNames = dao.allTables().filter { it.source.isBlank() }.mapTo(mutableSetOf(), Timetable::term)
+        val key = generateSequence(2) { it + 1 }.map { "$display ($it)" }.let {
+            (sequenceOf(display) + it).first { candidate -> candidate !in usedNames }
+        }
+        dao.insertTable(Timetable(source = "", term = key, customName = display, firstMonday = currentMonday().toString()))
+    }
+
+    internal suspend fun removeTimetable(id: Long): List<Long> = db.withTransaction {
+        val removedRules = dao.rules(id).map(CourseRule::id)
+        dao.deleteTable(id)
+        removedRules
+    }
     val dao = db.schedule()
 
     suspend fun saveEdit(table: Timetable?, draft: PlannedCourse, personal: Personal): Long =

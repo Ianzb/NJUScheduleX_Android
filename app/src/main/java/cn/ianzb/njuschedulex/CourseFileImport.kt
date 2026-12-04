@@ -11,13 +11,15 @@ import org.json.JSONObject
 internal enum class CourseFileSource(val labelRes: Int, val descriptionRes: Int, internal val defaultName: String) {
     WakeUp(R.string.source_wakeup, R.string.source_wakeup_summary, "WakeUp 课程表"),
     Shiguang(R.string.source_shiguang, R.string.source_shiguang_summary, "拾光课程表"),
+    Ics(R.string.calendar_import, R.string.calendar_import_summary, "ICS"),
 }
 
-internal fun readCourseFile(source: CourseFileSource, input: String): IncomingSchedule {
+internal fun readCourseFile(source: CourseFileSource, input: String, calendarName: String = "ICS"): IncomingSchedule {
     val clean = input.trim().removePrefix("\uFEFF")
     return when (source) {
         CourseFileSource.WakeUp -> readWakeUp(clean)
         CourseFileSource.Shiguang -> readShiguang(clean)
+        CourseFileSource.Ics -> readCalendarFile(clean, calendarName)
     }
 }
 

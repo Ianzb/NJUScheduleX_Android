@@ -133,7 +133,7 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
     }
 
     fun makeEvent(date: LocalDate, rule: CourseRule, options: AutomationOptions, keys: Set<String>,
-        slot: TimedSlot?, trigger: Instant,
+        slot: TimedSlot?, trigger: Instant, triggerCourseIds: Set<Long> = emptySet(),
     ): RuleEvent? {
         val classes = if (keys.isEmpty()) emptyList() else summaryClasses(date, rule, options, trigger, slot?.slot)
         val values = if (rule.action == RuleKind.Summary) emptyMap() else summary(classes, keys)
@@ -147,7 +147,9 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
         }
         if (keys.isNotEmpty() && text?.isBlank() == true) return null
         return RuleEvent(rule, slot?.slot, slot?.starts ?: trigger, slot?.ends ?: trigger, trigger, summary = text,
-            summaryValues = values, summaryCourses = classes.map { it.second.entry.course.name }.distinct())
+            summaryValues = values, summaryCourses = classes.map { it.second.entry.course.name }.distinct(),
+            summaryCourseIds = classes.mapTo(mutableSetOf()) { it.second.entry.course.id },
+            triggerCourseIds = triggerCourseIds)
     }
 
     val events = buildList {
@@ -179,7 +181,9 @@ internal fun buildEvents(schedule: RuleSnapshot, after: Instant, before: Instant
                         anchor ?: nextMatchingSlot(date, rule, options) ?: continue
                     } else null
                     val quietSlot = if (rule.action.controlsQuiet && options.quietEnd.needsClass) anchor ?: continue else null
-                    val event = makeEvent(date, rule, options, summaryKeys, liveSlot ?: quietSlot, time) ?: continue
+                    val triggerCourses = if (options.trigger == RuleTrigger.AtTimeOnClassDay)
+                        matching.mapTo(mutableSetOf()) { it.slot.entry.course.id } else emptySet()
+                    val event = makeEvent(date, rule, options, summaryKeys, liveSlot ?: quietSlot, time, triggerCourses) ?: continue
                     if (!rule.action.controlsQuiet || event.quietEnds(zone, options) > time) add(event)
                     continue
                 }

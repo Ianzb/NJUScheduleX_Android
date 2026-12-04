@@ -102,6 +102,8 @@ internal data class RuleEvent(
     val summary: String? = null,
     val summaryValues: Map<String, String> = emptyMap(),
     val summaryCourses: List<String> = emptyList(),
+    val summaryCourseIds: Set<Long> = emptySet(),
+    val triggerCourseIds: Set<Long> = emptySet(),
 ) {
     val slot: CourseSlot get() = checkNotNull(courseSlot)
     val courseName get() = courseSlot?.entry?.course?.name
