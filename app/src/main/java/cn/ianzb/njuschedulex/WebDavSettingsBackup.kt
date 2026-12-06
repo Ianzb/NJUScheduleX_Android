@@ -10,7 +10,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -21,11 +20,14 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-internal fun settingsBackupUri(folder: String): URI {
-    val uri = URI(folder.trim())
+internal fun settingsBackupUri(address: String, directory: String = ""): URI {
+    val uri = URI(address.trim())
     require(uri.scheme.equals("https", true) && uri.host != null && uri.userInfo == null &&
         uri.rawQuery == null && uri.rawFragment == null)
-    return URI(uri.toASCIIString().trimEnd('/') + "/NJUScheduleX_settings.json")
+    val segments = directory.trim().trim('/').split('/').filter(String::isNotEmpty)
+    require(segments.none { it == "." || it == ".." || '\\' in it || it.any(Char::isISOControl) })
+    val path = (segments + "NJUScheduleX_settings.json").joinToString("/", prefix = "/")
+    return URI(uri.toASCIIString().trimEnd('/') + URI(null, null, path, null).toASCIIString())
 }
 
 private class WebDavStatus(val code: Int) : IOException()
@@ -73,32 +75,79 @@ internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -
     val prefs = remember(context) { context.getSharedPreferences("webdav_settings", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     var showDialog by rememberSaveable { mutableStateOf(false) }
-    var folder by rememberSaveable { mutableStateOf(prefs.getString("folder", "").orEmpty()) }
+    var address by rememberSaveable { mutableStateOf(prefs.getString("folder", "").orEmpty()) }
+    var directory by rememberSaveable { mutableStateOf(prefs.getString("directory", "").orEmpty()) }
     var username by rememberSaveable { mutableStateOf(prefs.getString("username", "").orEmpty()) }
     var password by remember { mutableStateOf("") }
-    var operation by remember { mutableStateOf<Boolean?>(null) }
+    var passwordEdited by remember { mutableStateOf(false) }
+    var operation by remember { mutableStateOf<Pair<Boolean, URI>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableIntStateOf(0) }
-    fun run(upload: Boolean) {
-        val target = runCatching { settingsBackupUri(folder) }.getOrNull()
-        if (target == null) {
-            status = R.string.webdav_address_invalid
-            return
+    val savedAddress = prefs.getString("folder", "").orEmpty()
+    val savedUsername = prefs.getString("username", "").orEmpty()
+    val savedPassword = prefs.getString("encrypted_password", null)
+    val matchesSavedAccount = address.trim() == savedAddress && username.trim() == savedUsername
+    var passwordLoaded by remember(showDialog, savedPassword, matchesSavedAccount) { mutableStateOf(false) }
+    val canProceed = !busy && (savedPassword == null || !matchesSavedAccount || passwordLoaded || passwordEdited)
+    LaunchedEffect(showDialog, savedPassword, matchesSavedAccount, passwordEdited) {
+        if (!showDialog || passwordEdited) return@LaunchedEffect
+        password = ""
+        if (savedPassword != null && matchesSavedAccount) {
+            password = withContext(Dispatchers.IO) {
+                runCatching { WebDavPassword.decrypt(savedPassword, savedAddress, savedUsername) }.getOrDefault("")
+            }
+            if (password.isEmpty()) status = R.string.webdav_password_unavailable
         }
+        passwordLoaded = true
+    }
+    fun selectedTarget(): URI? {
+        if (runCatching { settingsBackupUri(address) }.isFailure) {
+            status = R.string.webdav_address_invalid
+            return null
+        }
+        val target = runCatching { settingsBackupUri(address, directory) }.getOrNull()
+        if (target == null) {
+            status = R.string.webdav_directory_invalid
+            return null
+        }
+        status = 0
+        return target
+    }
+    fun run(upload: Boolean?, target: URI) {
+        val endpoint = address.trim()
+        val folder = directory.trim()
         val account = username.trim()
-        val client = WebDavSettingsClient(target, account, password)
+        val secret = password
+        val client = WebDavSettingsClient(target, account, secret)
         busy = true
         status = 0
         scope.launch {
             try {
                 val restored = withContext(Dispatchers.IO) {
-                    if (upload) { client.backup(options); null } else client.restore()
+                    when (upload) {
+                        true -> { client.backup(options); null }
+                        false -> client.restore()
+                        null -> null
+                    }
                 }
-                prefs.edit { putString("folder", folder.trim()); putString("username", account) }
-                status = if (upload) R.string.webdav_saved else R.string.webdav_restored
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val encrypted = if (secret.isEmpty()) null else WebDavPassword.encrypt(secret, endpoint, account)
+                        prefs.edit().putString("folder", endpoint).putString("directory", folder)
+                            .putString("username", account).putString("encrypted_password", encrypted).commit()
+                    }.getOrDefault(false)
+                }
+                status = when {
+                    !saved && upload != null -> R.string.webdav_operation_password_not_saved
+                    !saved -> R.string.webdav_connection_save_failed
+                    upload == true -> R.string.webdav_saved
+                    upload == false -> R.string.webdav_restored
+                    else -> R.string.webdav_connection_saved
+                }
                 if (restored != null) {
                     showDialog = false
                     password = ""
+                    passwordEdited = false
                     onRestore(restored)
                     android.widget.Toast.makeText(context, strings.getString(status), android.widget.Toast.LENGTH_SHORT).show()
                 }
@@ -107,7 +156,8 @@ internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -
             } catch (error: WebDavStatus) {
                 status = when (error.code) {
                     401, 403 -> R.string.webdav_access_denied
-                    404 -> if (upload) R.string.webdav_folder_missing else R.string.webdav_backup_missing
+                    404 -> if (upload == true) R.string.webdav_folder_missing else R.string.webdav_backup_missing
+                    409 -> if (upload == true) R.string.webdav_folder_missing else R.string.webdav_failed
                     else -> R.string.webdav_failed
                 }
             } catch (_: Exception) {
@@ -123,35 +173,56 @@ internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -
     })
     RetainedDialog(Unit.takeIf { showDialog }) { _, show, finish ->
         fun close() {
-            if (!busy) { showDialog = false; password = ""; operation = null }
+            if (!busy) { showDialog = false; password = ""; passwordEdited = false; operation = null }
         }
         val confirm = operation
         GlassDialog(show = show, onDismissFinished = finish, title = strings.getString(R.string.webdav_settings_backup),
             backdrop = LocalScheduleBackdrop.current, onDismissRequest = ::close) {
-            DialogScrollColumn(Modifier.heightIn(max = 260.dp), spacing = 8.dp) {
-                if (confirm == null) {
-                    Description(strings.getString(R.string.webdav_help))
-                    GlassTextField(value = folder, onValueChange = { folder = it }, label = strings.getString(R.string.webdav_folder),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
-                    GlassTextField(value = username, onValueChange = { username = it }, label = strings.getString(R.string.webdav_username),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
-                    GlassTextField(value = password, onValueChange = { password = it }, label = strings.getString(R.string.webdav_password),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
-                        visualTransformation = PasswordVisualTransformation())
-                } else Description(strings.getString(if (confirm) R.string.webdav_confirm_upload else R.string.webdav_confirm_restore))
-                if (busy) Description(strings.getString(R.string.processing))
-                if (status != 0) Description(strings.getString(status))
-            }
-            DialogActions {
-                DialogAction(strings.getString(R.string.cancel), { if (confirm == null) close() else operation = null },
-                    Modifier.weight(1f), enabled = show && !busy)
-                if (confirm == null) {
-                    DialogAction(strings.getString(R.string.webdav_restore), { operation = false; status = 0 },
+            Column {
+                DialogScrollColumn(Modifier.weight(1f, fill = false), spacing = 8.dp) {
+                    if (confirm == null) {
+                        Description(strings.getString(R.string.webdav_help))
+                        GlassTextField(value = address, onValueChange = {
+                            if (!passwordEdited && it.trim() != address.trim()) password = ""
+                            address = it
+                            status = 0
+                        }, label = strings.getString(R.string.webdav_folder),
+                            modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+                        GlassTextField(value = directory, onValueChange = { directory = it; status = 0 },
+                            label = strings.getString(R.string.webdav_directory),
+                            modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+                        GlassTextField(value = username, onValueChange = {
+                            if (!passwordEdited && it.trim() != username.trim()) password = ""
+                            username = it
+                        }, label = strings.getString(R.string.webdav_username),
+                            modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+                        GlassTextField(value = password, onValueChange = {
+                            password = it
+                            passwordEdited = true
+                            status = 0
+                        }, label = strings.getString(R.string.webdav_password),
+                            modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
+                            visualTransformation = PasswordVisualTransformation())
+                        ArrowPreference(title = strings.getString(R.string.webdav_save_connection), enabled = canProceed,
+                            onClick = { selectedTarget()?.let { run(null, it) } })
+                    } else {
+                        Description(strings.getString(if (confirm.first) R.string.webdav_confirm_upload else R.string.webdav_confirm_restore))
+                        Description(confirm.second.path)
+                    }
+                    if (busy) Description(strings.getString(R.string.processing))
+                    if (status != 0) Description(strings.getString(status))
+                }
+                DialogActions {
+                    DialogAction(strings.getString(R.string.cancel), { if (confirm == null) close() else operation = null },
                         Modifier.weight(1f), enabled = show && !busy)
-                    DialogAction(strings.getString(R.string.webdav_upload), { operation = true; status = 0 },
+                    if (confirm == null) {
+                        DialogAction(strings.getString(R.string.webdav_restore), { selectedTarget()?.let { operation = false to it } },
+                            Modifier.weight(1f), enabled = show && canProceed)
+                        DialogAction(strings.getString(R.string.webdav_upload), { selectedTarget()?.let { operation = true to it } },
+                            Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show && canProceed)
+                    } else DialogAction(strings.getString(R.string.ok), { operation = null; run(confirm.first, confirm.second) },
                         Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show && !busy)
-                } else DialogAction(strings.getString(R.string.ok), { operation = null; run(confirm) },
-                    Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show && !busy)
+                }
             }
         }
     }

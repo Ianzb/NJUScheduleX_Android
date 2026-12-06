@@ -1,6 +1,13 @@
 <resources>
     <string name="choose_calendar_date">Choose a date</string>
     <string name="exam_type">Exam type</string>
+    <string name="study_linked_class">Linked class session</string>
+    <string name="study_choose_class">Choose a class date and period</string>
+    <string name="study_no_linked_class">No linked session</string>
+    <string name="study_no_available_class">No sessions available for this course</string>
+    <string name="exam_custom_type">Custom</string>
+    <string name="exam_custom_type_name">Custom exam type</string>
+    <string name="exam_custom_type_required">Enter an exam type</string>
     <string name="choose_exam_type">Select an exam type</string>
     <string name="exam_midterm">Midterm exam</string>
     <string name="exam_final">Final exam</string>

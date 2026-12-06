@@ -90,11 +90,11 @@ internal fun Resources.weekday(day: Int, style: TextStyle = TextStyle.FULL): Str
 
 internal fun Resources.weekdays(): List<String> = (1..7).map { weekday(it) }
 
-internal fun Resources.periodLabel(meeting: Meeting): String = when {
-    meeting.day == 0 -> getString(R.string.unscheduled)
-    meeting.start == meeting.end -> getString(R.string.period_number, meeting.start)
-    else -> getString(R.string.period_range, meeting.start, meeting.end)
-}
+internal fun Resources.periodLabel(meeting: Meeting): String =
+    if (meeting.day == 0) getString(R.string.unscheduled) else periodLabel(meeting.start, meeting.end)
+
+internal fun Resources.periodLabel(start: Int, end: Int): String =
+    if (start == end) getString(R.string.period_number, start) else getString(R.string.period_range, start, end)
 
 internal fun Resources.listSeparator(): String =
     if (configuration.locales[0].language == "zh") "、" else ", "

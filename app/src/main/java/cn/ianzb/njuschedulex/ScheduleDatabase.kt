@@ -196,13 +196,20 @@ abstract class ScheduleDao {
 
 @Database(
     entities = [Timetable::class, Course::class, Meeting::class, Personal::class, CourseRule::class, ScheduleChange::class, Exam::class, StudyTask::class],
-    version = 9,
+    version = 10,
     autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class ScheduleDatabase : RoomDatabase() {
     abstract fun schedule(): ScheduleDao
 
     companion object {
+        val FROM_9_TO_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Exam ADD COLUMN classSession TEXT")
+                db.execSQL("ALTER TABLE StudyTask ADD COLUMN classSession TEXT")
+            }
+        }
+
         val FROM_8_TO_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE Timetable ADD COLUMN customName TEXT NOT NULL DEFAULT ''")
@@ -789,11 +796,13 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
         val exams = dao.exams(table.id)
         val examIndexes = exams.mapIndexed { index, exam -> exam.id to index }.toMap()
         val archivedExams = exams.map {
-            BackupExam(it.courseId?.let(courses::getValue), it.copy(id = 0, tableId = 0, courseId = null))
+            val course = it.courseId?.let(courses::getValue)
+            BackupExam(course, it.copy(id = 0, tableId = 0, courseId = null, classSession = it.classSession.takeIf { course != null }))
         }
         val archivedTasks = dao.tasks(table.id).map {
-            BackupTask(it.courseId?.let(courses::getValue), it.examId?.let(examIndexes::getValue),
-                it.copy(id = 0, tableId = 0, courseId = null, examId = null))
+            val course = it.courseId?.let(courses::getValue)
+            BackupTask(course, it.examId?.let(examIndexes::getValue),
+                it.copy(id = 0, tableId = 0, courseId = null, examId = null, classSession = it.classSession.takeIf { course != null }))
         }
         return BackupTable(table, entries, rules, changes, archivedExams, archivedTasks).portable()
     }

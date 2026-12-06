@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cn.ianzb.njuschedulex
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,10 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
@@ -55,7 +50,9 @@ internal fun SettingsPage(
     onImport: () -> Unit,
     onReimport: () -> Unit,
     onReviewSync: (SchoolSource, IncomingSchedule) -> Unit,
-    onBackup: () -> Unit,
+    repository: ScheduleRepository,
+    onBackupWorking: (Boolean) -> Unit,
+    onBackupRestored: (RestoreResult?, AppOptions?) -> Unit,
     onLiveTest: () -> Unit,
     onIslandPresets: () -> Unit,
     onAdvanced: () -> Unit,
@@ -68,7 +65,6 @@ internal fun SettingsPage(
     val padding = LocalSchedulePagePadding.current
     var showChangelog by remember { mutableStateOf(false) }
     var renameTable by rememberSaveable { mutableStateOf(false) }
-    var working by remember { mutableStateOf(false) }
     val syncTable = table?.takeIf { current ->
         SchoolSource.entries.any { it.name == current.source && it.supportsNativeSync }
     }
@@ -81,40 +77,8 @@ internal fun SettingsPage(
         onDispose { stop?.invoke() }
     }
 
-    fun fileOperation(success: Int, error: Int, action: suspend () -> Unit) {
-        scope.launch {
-            working = true
-            val message = try {
-                action()
-                success
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: Exception) {
-                error
-            } finally {
-                working = false
-            }
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) fileOperation(R.string.file_export_ok, R.string.file_export_error) {
-            withContext(Dispatchers.IO) {
-                val output = checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
-                output.bufferedWriter().use { it.write(BackupCodec.encode(BackupFile(options, emptyList(), null))) }
-            }
-        }
-    }
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) fileOperation(R.string.file_import_ok, R.string.file_import_error) {
-            val imported = withContext(Dispatchers.IO) {
-                val input = checkNotNull(context.contentResolver.openInputStream(uri))
-                input.use(BackupCodec::read)
-            }
-            onOptions(imported.options)
-        }
-    }
+    val localBackup = if (section == SettingsSection.App)
+        rememberLocalBackupActions(repository, options, table?.id, onBackupWorking, onBackupRestored) else null
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -313,22 +277,18 @@ internal fun SettingsPage(
                     summary = stringResource(R.string.advanced_summary), onClick = onAdvanced)
             },
         )
-        if (section == SettingsSection.App) settingsGroup(R.string.settings_data,
+        if (localBackup != null) settingsGroup(R.string.settings_data,
             SettingsRow(R.string.export_settings) {
                 ArrowPreference(
                     title = stringResource(R.string.export_settings), summary = stringResource(R.string.export_settings_summary),
-                    enabled = !working, onClick = { export.launch("NJUScheduleX_settings.json") },
+                    enabled = !localBackup.busy, onClick = localBackup.export,
                 )
             },
             SettingsRow(R.string.import_settings) {
                 ArrowPreference(
                     title = stringResource(R.string.import_settings), summary = stringResource(R.string.import_settings_summary),
-                    enabled = !working, onClick = { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                    enabled = !localBackup.busy, onClick = localBackup.import,
                 )
-            },
-            SettingsRow(R.string.backup_title) {
-                ArrowPreference(title = stringResource(R.string.backup_title), summary = stringResource(R.string.backup_summary),
-                    onClick = onBackup)
             },
             SettingsRow(R.string.webdav_settings_backup) { WebDavSettingsBackup(options, onOptions) },
         )

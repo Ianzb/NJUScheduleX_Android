@@ -20,6 +20,7 @@ data class Exam(
     val reminderMinutes: Int? = null,
     val endTime: String? = null,
     val type: String? = null,
+    val classSession: String? = null,
 ) {
     fun start(zone: ZoneId): Instant? = time?.let {
         LocalDate.parse(date).atTime(LocalTime.parse(it)).atZone(zone).toInstant()
@@ -42,12 +43,21 @@ data class StudyTask(
     val completed: Boolean = false,
     val examId: Long? = null,
     val step: Int? = null,
+    val classSession: String? = null,
 ) {
     fun deadline(zone: ZoneId): Instant? = due?.let { LocalDateTime.parse(it).atZone(zone).toInstant() }
 }
 
 internal enum class ExamType(val labelRes: Int) {
-    Midterm(R.string.exam_midterm), Final(R.string.exam_final),
+    Midterm(R.string.exam_midterm), Final(R.string.exam_final), Custom(R.string.exam_custom_type),
+}
+
+internal fun Exam.editorType(): ExamType? {
+    return ExamType.entries.firstOrNull { it.name == type } ?: when (title) {
+        "期中考试", "Midterm exam" -> ExamType.Midterm
+        "期末考试", "Final exam" -> ExamType.Final
+        else -> ExamType.Custom.takeIf { title.isNotBlank() }
+    }
 }
 
 private val schoolExamDate = Regex("""(?<!\d)(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?!\d)日?""")
@@ -74,7 +84,8 @@ internal fun Course.importedFinalExam(): Exam? {
 }
 
 internal fun Exam.localizedTitle(strings: android.content.res.Resources): String =
-    ExamType.entries.firstOrNull { it.name == type }?.let { strings.getString(it.labelRes) } ?: title
+    ExamType.entries.firstOrNull { it != ExamType.Custom && it.name == type }
+        ?.let { strings.getString(it.labelRes) } ?: title
 
 internal data class StudySnapshot(val tasks: List<StudyTask> = emptyList(), val exams: List<Exam> = emptyList())
 internal data class StudyAlert(val id: Long, val exam: Boolean, val title: String, val starts: Instant, val at: Instant)

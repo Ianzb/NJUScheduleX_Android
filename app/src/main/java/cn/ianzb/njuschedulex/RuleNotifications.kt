@@ -30,7 +30,7 @@ import kotlinx.coroutines.sync.withLock
 class ScheduleApplication : Application() {
     internal val database by lazy {
         Room.databaseBuilder(this, ScheduleDatabase::class.java, "schedule.db")
-            .addMigrations(ScheduleDatabase.FROM_1_TO_2, ScheduleDatabase.FROM_4_TO_5, ScheduleDatabase.FROM_5_TO_6, ScheduleDatabase.FROM_6_TO_7, ScheduleDatabase.FROM_7_TO_8, ScheduleDatabase.FROM_8_TO_9)
+            .addMigrations(ScheduleDatabase.FROM_1_TO_2, ScheduleDatabase.FROM_4_TO_5, ScheduleDatabase.FROM_5_TO_6, ScheduleDatabase.FROM_6_TO_7, ScheduleDatabase.FROM_7_TO_8, ScheduleDatabase.FROM_8_TO_9, ScheduleDatabase.FROM_9_TO_10)
             .build()
     }
     internal val repository by lazy { ScheduleRepository(database) }

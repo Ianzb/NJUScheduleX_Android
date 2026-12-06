@@ -12,6 +12,7 @@ internal object LearningBackup {
         JSONObject().put("course", course ?: JSONObject.NULL).put("title", item.title)
             .put("date", item.date).put("time", item.time ?: JSONObject.NULL).put("endTime", item.endTime).put("type", item.type).put("place", item.place)
             .put("notes", item.notes).put("reminder", item.reminderMinutes ?: JSONObject.NULL)
+            .put("classSession", item.classSession.takeIf { course != null })
     })
 
     fun encodeTasks(rows: List<BackupTask>) = JSONArray(rows.map { (course, exam, item) ->
@@ -19,6 +20,7 @@ internal object LearningBackup {
             .put("title", item.title).put("notes", item.notes).put("due", item.due ?: JSONObject.NULL)
             .put("reminder", item.reminderMinutes ?: JSONObject.NULL).put("completed", item.completed)
             .put("step", item.step ?: JSONObject.NULL)
+            .put("classSession", item.classSession.takeIf { course != null })
     })
 
     fun decodeExams(rows: JSONArray, courses: IntRange): List<BackupExam> = List(rows.length()) { index ->
@@ -33,6 +35,7 @@ internal object LearningBackup {
             date = requireNotNull(row.text("date").dateOrNull()).toString(), time = time, endTime = endTime?.toString(),
             place = row.text("place"), notes = row.text("notes"), reminderMinutes = reminder,
             type = row.optionalText("type")?.also { require(ExamType.entries.any { type -> type.name == it }) },
+            classSession = row.classSession(),
         ))
     }
 
@@ -48,6 +51,7 @@ internal object LearningBackup {
                 tableId = 0, title = row.text("title").also { require(it.isNotBlank()) },
                 notes = row.text("notes"), due = due, reminderMinutes = reminder,
                 completed = row.get("completed") as Boolean, step = step,
+                classSession = row.classSession(),
             ))
         }
         val templateItems = items.filter { it.exam != null && it.task.step != null }
@@ -57,6 +61,7 @@ internal object LearningBackup {
 
     private fun JSONObject.text(key: String) = get(key) as? String ?: error("无效的备份字段")
     private fun JSONObject.optionalText(key: String) = if (isNull(key)) null else text(key)
+    private fun JSONObject.classSession() = optionalText("classSession")?.also { require(StudyClassSession.decode(it) != null) }
     private fun JSONObject.index(key: String, range: IntRange): Int? =
         if (isNull(key)) null else (get(key) as Int).also { require(it in range) }
 }

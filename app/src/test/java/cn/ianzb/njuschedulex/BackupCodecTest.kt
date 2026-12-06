@@ -52,9 +52,17 @@ class BackupCodecTest {
         val custom = entry.copy(personal = entry.personal?.copy(colorArgb = color))
         val exam = Exam(tableId = 0, title = "期中考试", date = "2026-11-30", time = "09:00",
             endTime = "10:30", type = ExamType.Midterm.name)
+        val session = StudyClassSession(java.time.LocalDate.of(2026, 11, 30), 3, 4)
+        val customExam = exam.copy(title = "实验考核", type = ExamType.Custom.name, classSession = session.encode())
+        val task = StudyTask(tableId = 0, title = "交报告", due = "2026-11-30T09:00", classSession = session.encode())
         val file = BackupFile(options, listOf(BackupTable(timetable, listOf(custom),
-            exams = listOf(BackupExam(0, exam)))), 0)
+            exams = listOf(BackupExam(0, exam), BackupExam(0, customExam)),
+            tasks = listOf(BackupTask(0, null, task)))), 0)
         assertEquals(file, BackupCodec.decode(BackupCodec.encode(file)))
+        assertEquals(session, StudyClassSession.decode(session.encode()))
+        assertEquals(ExamType.Custom, customExam.copy(type = null).editorType())
+        assertEquals(ExamType.Midterm, exam.copy(type = null).editorType())
+        assertNull(exam.copy(title = "", type = null).editorType())
         val older = BackupCodec.decode(BackupCodec.encode(example))
         assertNull(older.tables.single().entries.single().personal?.colorArgb)
         assertEquals(automaticCourseColor(42), automaticCourseColor(42))

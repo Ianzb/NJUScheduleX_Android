@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Root, Search, CourseList, Detail, Edit, Sources, Login, Preview, TermSettings, WeekDisplay, LiveTest, IslandPresets, LiveTemplate, CourseFieldPresets, Task, ExamEdit, Review, RulesEdit, AutomationCalendar, ScheduleChange, Backup, Advanced, CampusAccount, About, ThirdParty, License }
+private enum class Page { Root, Search, CourseList, Detail, Edit, Sources, Login, Preview, TermSettings, WeekDisplay, LiveTest, IslandPresets, LiveTemplate, CourseFieldPresets, Task, ExamEdit, Review, RulesEdit, AutomationCalendar, ScheduleChange, Advanced, CampusAccount, About, ThirdParty, License }
 private data class ScheduleRoute(val page: Page) : NavKey
 private val editorPages = setOf(
     Page.Edit, Page.TermSettings, Page.WeekDisplay, Page.Task, Page.ExamEdit,
@@ -474,7 +474,7 @@ private fun ScheduleApp(
     }
 
     fun back() {
-        if (activePage == Page.Backup && backupWorking) return
+        if (backupWorking) return
         activePage = when (activePage) {
             Page.Preview -> Page.Sources
             Page.Login -> loginOrigin
@@ -692,7 +692,6 @@ private fun ScheduleApp(
                                 Page.RulesEdit -> if (editingRule == 0L) strings.getString(rulePreset.titleRes) else strings.getString(R.string.edit_rule)
                                 Page.AutomationCalendar -> stringResource(R.string.holidays_and_makeup)
                                 Page.ScheduleChange -> strings.getString(R.string.edit_class_session)
-                                Page.Backup -> stringResource(R.string.backup_title)
                                 Page.Advanced -> stringResource(R.string.advanced_settings)
                                 Page.CampusAccount -> stringResource(R.string.campus_account)
                                 Page.About -> stringResource(R.string.settings_about)
@@ -938,7 +937,12 @@ private fun ScheduleApp(
                                                             onCourseFields = { activePage = Page.CourseFieldPresets },
                                                             onCalendar = { activePage = Page.AutomationCalendar },
                                                             onImport = { activePage = Page.Sources },
-                                                            onBackup = { activePage = Page.Backup },
+                                                            repository = repository,
+                                                            onBackupWorking = { backupWorking = it },
+                                                            onBackupRestored = { result, restoredOptions ->
+                                                                result?.activeId?.let(::activate)
+                                                                restoredOptions?.let(onOptions)
+                                                            },
                                                             onLiveTest = { activePage = Page.LiveTest },
                                                             onIslandPresets = { activePage = Page.IslandPresets },
                                                             onAdvanced = { activePage = Page.Advanced },
@@ -1048,7 +1052,7 @@ private fun ScheduleApp(
                                                     val task = study.tasks.firstOrNull { it.id == studyId }
                                                         ?: if (studyId == 0L) StudyTask(tableId = table?.id ?: 0, courseId = linkedCourse, title = "") else null
                                                     if (task != null) key(studyId) {
-                                                        StudyTaskEditor(task, courses, { repository.saveLearningTask(it); back() },
+                                                        StudyTaskEditor(task, courses, table, changes, { repository.saveLearningTask(it); back() },
                                                             { repository.dao.deleteTask(task); back() })
                                                     }
                                                 }
@@ -1059,7 +1063,7 @@ private fun ScheduleApp(
                                                             title = "", date = "", place = linked?.examPlace.orEmpty())
                                                         else null
                                                     if (exam != null) key(studyId, examDraftVersion) {
-                                                        ExamEditor(exam, courses, study.tasks, {
+                                                        ExamEditor(exam, courses, table, changes, study.tasks, {
                                                             requestExit {
                                                                 examDraftVersion++
                                                                 activePage = Page.Review
@@ -1110,11 +1114,6 @@ private fun ScheduleApp(
                                                         onSave = { change -> repository.dao.saveChange(change); back() },
                                                         onReset = { change -> repository.dao.deleteChange(change); back() },
                                                     )
-                                                }
-                                                Page.Backup -> BackupPage(repository, options, table?.id,
-                                                    onWorking = { backupWorking = it }) { result, restoredOptions ->
-                                                    result.activeId?.let(::activate)
-                                                    restoredOptions?.let(onOptions)
                                                 }
                                                 Page.Advanced -> AdvancedSettingsPage()
                                                 Page.CampusAccount -> CampusAccountPage(campusProfile, campusAvatar) {
@@ -1191,7 +1190,7 @@ private fun ScheduleApp(
                             key = { it },
                             modifier = Modifier.fillMaxSize().clipToBounds()
                                 .pagerSwipeOverride(
-                                    pager, enabled = page == Page.Root && isActive,
+                                    pager, enabled = page == Page.Root && isActive && !backupWorking,
                                     innerPager = {
                                         when (HomeTab.entries[pager.currentPage]) {
                                             HomeTab.Rules -> rulesPager

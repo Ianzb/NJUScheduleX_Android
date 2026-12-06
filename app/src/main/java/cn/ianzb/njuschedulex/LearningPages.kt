@@ -91,6 +91,8 @@ private fun LinkedCourse(courses: List<CourseEntry>, selected: Long?, onChange: 
 internal fun StudyTaskEditor(
     original: StudyTask,
     courses: List<CourseEntry>,
+    table: Timetable?,
+    changes: List<ScheduleChange>,
     save: suspend (StudyTask) -> Unit,
     remove: suspend () -> Unit,
 ) = PageList {
@@ -100,6 +102,8 @@ internal fun StudyTaskEditor(
     var due by rememberSaveable { mutableStateOf(original.due?.replace('T', ' ').orEmpty()) }
     var reminder by rememberSaveable { mutableStateOf(original.reminderMinutes?.toString().orEmpty()) }
     var course by rememberSaveable { mutableStateOf(original.courseId) }
+    val initialClassSession = original.classSession.takeIf { original.courseId != null }
+    var classSession by rememberSaveable { mutableStateOf(initialClassSession) }
     var completed by rememberSaveable { mutableStateOf(original.completed) }
     val action = rememberLearningAction()
     var invalidField by remember { mutableStateOf<String?>(null) }
@@ -112,7 +116,15 @@ internal fun StudyTaskEditor(
             Input(strings.getString(R.string.reminder_minutes), reminder) { reminder = it; invalidField = null }
             if (invalidField == "reminder") EditorError(strings.getString(R.string.task_reminder_invalid))
         }
-        LinkedCourse(courses, course) { course = it }
+        LinkedCourse(courses, course) {
+            if (course != it) classSession = null
+            course = it
+        }
+        LinkedClassSession(table, courses.firstOrNull { it.course.id == course }, changes, classSession) { item ->
+            classSession = item?.studySession()?.encode()
+            if (item != null) due = item.date.atTime(checkNotNull(item.lesson.start)).toString()
+            invalidField = null
+        }
         DateTimePreferences(due.dateTimeOrNull(), optional = true) {
             due = it?.toString().orEmpty()
             invalidField = null
@@ -124,7 +136,7 @@ internal fun StudyTaskEditor(
     val dirty = title != original.title || notes != original.notes ||
         due.dateTimeOrNull() != original.due?.dateTimeOrNull() ||
         reminder != original.reminderMinutes?.toString().orEmpty() ||
-        course != original.courseId || completed != original.completed
+        course != original.courseId || completed != original.completed || classSession != initialClassSession
     RegisterEditorActions(dirty, action.busy) {
         val deadline = due.dateTimeOrNull()
         val minutes = reminder.toIntOrNull()?.takeIf { it in 0..10080 }
@@ -136,7 +148,7 @@ internal fun StudyTaskEditor(
         }
         if (invalidField == null) action.run {
             save(original.copy(title = title.trim(), notes = notes, courseId = course, due = deadline?.toString(),
-                reminderMinutes = minutes, completed = completed))
+                reminderMinutes = minutes, completed = completed, classSession = classSession))
         }
     }
     if (original.id != 0L) StudyDelete(strings.getString(R.string.delete_task), action, remove)
@@ -146,19 +158,18 @@ internal fun StudyTaskEditor(
 internal fun ExamEditor(
     original: Exam,
     courses: List<CourseEntry>,
+    table: Timetable?,
+    changes: List<ScheduleChange>,
     tasks: List<StudyTask>,
     onReview: () -> Unit,
     save: suspend (Exam, Long?) -> Unit,
     remove: suspend () -> Unit,
 ) = PageList {
     val strings = LocalResources.current
-    val examTypes = listOf(stringResource(R.string.exam_midterm), stringResource(R.string.exam_final))
-    val initialType = ExamType.entries.indexOfFirst { it.name == original.type }.takeIf { it >= 0 } ?: when (original.title) {
-        "期中考试", "Midterm exam" -> 0
-        "期末考试", "Final exam" -> 1
-        else -> -1
-    }
-    var typeIndex by rememberSaveable { mutableIntStateOf(initialType) }
+    val initialType = original.editorType()
+    val initialCustomTitle = original.title.takeIf { initialType == ExamType.Custom }.orEmpty()
+    var type by rememberSaveable { mutableStateOf(initialType) }
+    var customTitle by rememberSaveable { mutableStateOf(initialCustomTitle) }
     var date by rememberSaveable { mutableStateOf(original.date) }
     var time by rememberSaveable { mutableStateOf(original.time.orEmpty()) }
     var endTime by rememberSaveable { mutableStateOf(original.endTime.orEmpty()) }
@@ -166,21 +177,45 @@ internal fun ExamEditor(
     var notes by rememberSaveable { mutableStateOf(original.notes) }
     var reminder by rememberSaveable { mutableStateOf(original.reminderMinutes?.toString().orEmpty()) }
     var course by rememberSaveable { mutableStateOf(original.courseId) }
+    val initialClassSession = original.classSession.takeIf { original.courseId != null }
+    var classSession by rememberSaveable { mutableStateOf(initialClassSession) }
     val action = rememberLearningAction()
     var invalidField by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<Pair<Exam, Long>?>(null) }
     val linked = tasks.filter { it.examId == original.id && original.id != 0L }
     action.error?.let { FormFields { EditorError(it) } }
     Group(strings.getString(R.string.exam_information)) {
-        LinkedCourse(courses, course) { course = it }
+        LinkedCourse(courses, course) {
+            if (course != it) classSession = null
+            course = it
+        }
+        LinkedClassSession(table, courses.firstOrNull { it.course.id == course }, changes, classSession) { item ->
+            classSession = item?.studySession()?.encode()
+            if (item != null) {
+                date = item.date.toString()
+                time = item.lesson.start.toString()
+                endTime = item.lesson.end.toString()
+                if (place.isBlank()) place = item.lesson.slot.meeting.place
+            }
+            invalidField = null
+        }
         GlassDropdownPreference(
             title = stringResource(R.string.exam_type),
-            items = listOf(stringResource(R.string.choose_exam_type)) + examTypes,
-            selectedIndex = typeIndex + 1,
-            onSelectedIndexChange = { typeIndex = it - 1; invalidField = null },
+            items = listOf(stringResource(R.string.choose_exam_type)) + ExamType.entries.map { strings.getString(it.labelRes) },
+            selectedIndex = (type?.ordinal ?: -1) + 1,
+            onSelectedIndexChange = { type = ExamType.entries.getOrNull(it - 1); invalidField = null },
             backdrop = LocalScheduleBackdrop.current,
         )
         if (invalidField == "type") FormFields { EditorError(strings.getString(R.string.choose_exam_type)) }
+        ExpandableContent(type == ExamType.Custom) {
+            FormFields {
+                Input(strings.getString(R.string.exam_custom_type_name), customTitle) {
+                    customTitle = it
+                    invalidField = null
+                }
+                if (invalidField == "customType") EditorError(strings.getString(R.string.exam_custom_type_required))
+            }
+        }
         DatePreference(stringResource(R.string.exam_date), date.dateOrNull()) {
             date = it.toString()
             invalidField = null
@@ -204,28 +239,31 @@ internal fun ExamEditor(
             linked.forEach { Description(it.title + " · " + it.caption(strings)) }
         }
     }
-    val dirty = typeIndex != initialType || date != original.date ||
+    val dirty = type != initialType || (type == ExamType.Custom && customTitle != initialCustomTitle) || date != original.date ||
         time.timeOrNull() != original.time?.timeOrNull() ||
         endTime.timeOrNull() != original.endTime?.timeOrNull() ||
-        place != original.place || notes != original.notes || course != original.courseId ||
+        place != original.place || notes != original.notes || course != original.courseId || classSession != initialClassSession ||
         reminder != original.reminderMinutes?.toString().orEmpty()
     RegisterEditorActions(dirty, action.busy) {
-        val title = examTypes.getOrNull(typeIndex)
+        val selectedType = type
+        val title = if (selectedType == ExamType.Custom) customTitle.trim()
+            else selectedType?.let { strings.getString(it.labelRes) }.orEmpty()
         val day = date.dateOrNull()
         val start = time.timeOrNull()
         val end = endTime.timeOrNull()
         val minutes = reminder.toIntOrNull()?.takeIf { it in 0..10080 }
         invalidField = when {
-            title == null -> "type"
+            selectedType == null -> "type"
+            title.isBlank() -> "customType"
             day == null -> "date"
             start == null -> "start"
             end == null || end <= start -> "end"
             reminder.isNotBlank() && minutes == null -> "reminder"
             else -> null
         }
-        if (title != null && day != null && start != null && end != null && invalidField == null) {
-            val revised = original.copy(title = title, type = ExamType.entries[typeIndex].name, date = day.toString(), time = start.toString(), endTime = end.toString(),
-                place = place.trim(), notes = notes, courseId = course, reminderMinutes = minutes)
+        if (selectedType != null && day != null && start != null && end != null && invalidField == null) {
+            val revised = original.copy(title = title, type = selectedType.name, date = day.toString(), time = start.toString(), endTime = end.toString(),
+                place = place.trim(), notes = notes, courseId = course, reminderMinutes = minutes, classSession = classSession)
             val days = original.date.dateOrNull()?.let { ChronoUnit.DAYS.between(it, day) } ?: 0
             if (days != 0L && linked.any { !it.completed && it.due != null }) pending = revised to days
             else action.run { save(revised, null) }

@@ -1,9 +1,16 @@
 <resources>
     <string name="webdav_settings_backup">WebDAV settings backup</string>
-    <string name="webdav_help">Back up application settings to an existing HTTPS WebDAV folder.</string>
-    <string name="webdav_folder">HTTPS folder URL</string>
+    <string name="webdav_help">Backup and restore use the same folder. You can enter an existing subfolder, such as Backups/Timetable.</string>
+    <string name="webdav_folder">HTTPS WebDAV URL</string>
+    <string name="webdav_directory">Backup folder (blank for root)</string>
+    <string name="webdav_directory_invalid">Enter a folder under the WebDAV URL, such as Backups/Timetable.</string>
     <string name="webdav_username">Username (optional)</string>
     <string name="webdav_password">Password or app password</string>
+    <string name="webdav_save_connection">Save connection</string>
+    <string name="webdav_connection_saved">WebDAV connection saved on this device.</string>
+    <string name="webdav_connection_save_failed">Could not save the WebDAV connection on this device.</string>
+    <string name="webdav_operation_password_not_saved">Operation completed, but the connection could not be saved.</string>
+    <string name="webdav_password_unavailable">Could not read the saved password. Enter it again.</string>
     <string name="webdav_upload">Back up</string>
     <string name="webdav_restore">Restore</string>
     <string name="webdav_confirm_upload">Upload current settings and replace the previous WebDAV backup?</string>

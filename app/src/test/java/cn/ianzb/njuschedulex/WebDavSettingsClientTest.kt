@@ -9,9 +9,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WebDavSettingsClientTest {
+    @Test fun resolvesFolderRelativeToWebDavEndpoint() {
+        val address = "https://example.com/remote.php/dav/files/My%20Account/"
+        val root = settingsBackupUri(address)
+        assertEquals("/remote.php/dav/files/My%20Account/NJUScheduleX_settings.json", root.rawPath)
+        assertEquals(root, settingsBackupUri(address, "/"))
+        val custom = settingsBackupUri(address, "/课表/Backup #1/")
+        assertEquals("/remote.php/dav/files/My%20Account/%E8%AF%BE%E8%A1%A8/Backup%20%231/NJUScheduleX_settings.json", custom.rawPath)
+        assertThrows(IllegalArgumentException::class.java) { settingsBackupUri(address, "../Backups") }
+    }
+
     @Test fun roundTripWithBasicAuthAndRejectRedirect() {
-        val target = settingsBackupUri("https://example.com/dav/")
-        assertEquals("/dav/NJUScheduleX_settings.json", target.path)
+        val target = settingsBackupUri("https://example.com/dav/", "Backups/Timetable")
+        assertEquals("/dav/Backups/Timetable/NJUScheduleX_settings.json", target.path)
         assertThrows(IllegalArgumentException::class.java) { settingsBackupUri("http://example.com/dav") }
         assertThrows(IllegalArgumentException::class.java) { settingsBackupUri("https://user:pass@example.com/dav") }
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
