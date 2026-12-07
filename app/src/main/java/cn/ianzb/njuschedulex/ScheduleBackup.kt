@@ -108,9 +108,15 @@ internal data class BackupTable(
     val changes: List<BackupChange> = emptyList(),
     val exams: List<BackupExam> = emptyList(),
     val tasks: List<BackupTask> = emptyList(),
+    val autoSync: Boolean? = null,
 )
-internal data class BackupFile(val options: AppOptions, val tables: List<BackupTable>, val activeIndex: Int?)
-internal data class RestoreResult(val activeId: Long?, val added: Int, val matched: Int)
+internal data class BackupFile(
+    val options: AppOptions,
+    val tables: List<BackupTable>,
+    val activeIndex: Int?,
+    val preferences: BackupPreferences? = null,
+)
+internal data class RestoreResult(val activeId: Long?, val added: Int, val matched: Int, val syncedTables: Map<Long, Boolean> = emptyMap())
 
 internal fun BackupTable.portable(): BackupTable = copy(
     table = table.copy(id = 0),
@@ -125,7 +131,7 @@ internal fun BackupTable.portable(): BackupTable = copy(
 
 internal object BackupCodec {
     private const val FILE_TYPE = "cn.ianzb.njuschedulex.backup"
-    private const val VERSION = 3
+    private const val VERSION = 4
     private const val MAX_BYTES = 16 * 1024 * 1024
 
     fun encode(file: BackupFile): String = JSONObject().apply {
@@ -150,6 +156,7 @@ internal object BackupCodec {
             put("timetableSort", file.options.timetableSort.name)
             file.options.monetColor?.let { put("monetColor", it) }
         })
+        file.preferences?.let { put("preferences", it.encode()) }
         put("timetables", JSONArray(file.tables.map { item ->
             JSONObject().apply {
                 put("source", item.table.source)
@@ -161,6 +168,7 @@ internal object BackupCodec {
                 put("totalWeeks", item.table.totalWeeks)
                 if (item.table.courseFields.isNotBlank()) put("courseFields", JSONArray(item.table.courseFields))
                 if (item.table.automationCalendar.isNotBlank()) put("automationCalendar", JSONArray(item.table.automationCalendar))
+                item.autoSync?.let { put("autoSync", it) }
                 put("courses", JSONArray(item.entries.map(::encodeCourse)))
                 put("exams", LearningBackup.encodeExams(item.exams))
                 put("tasks", LearningBackup.encodeTasks(item.tasks))
@@ -265,13 +273,14 @@ internal object BackupCodec {
             require(decodeCalendar(table.automationCalendar).all { it.week == null || it.week <= table.totalWeeks })
             if (objectTable.has("totalWeeks")) require(table.totalWeeks >= minimum)
             else table = table.copy(totalWeeks = maxOf(DefaultTermWeeks, minimum))
-            BackupTable(table, courses, rules, changes, exams, tasks)
+            BackupTable(table, courses, rules, changes, exams, tasks,
+                objectTable.opt("autoSync") as? Boolean)
         }
         require(tables.distinctBy { it.table.source to it.table.term }.size == tables.size)
         val active = if (root.isNull("activeIndex")) null else root.integer("activeIndex").also {
             require(it in tables.indices)
         }
-        return BackupFile(options, tables, active)
+        return BackupFile(options, tables, active, root.optJSONObject("preferences")?.let(BackupPreferences::decode))
     }
 
     private fun encodeRule(item: BackupRule): JSONObject = JSONObject().apply {

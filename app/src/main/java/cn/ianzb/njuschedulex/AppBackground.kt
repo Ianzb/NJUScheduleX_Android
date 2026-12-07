@@ -58,7 +58,7 @@ internal fun backgroundCardColors() = CardDefaults.defaultColors(
 @Composable
 private fun backgroundPreferences(): Pair<SharedPreferences, BackgroundOptions> {
     val context = LocalContext.current.applicationContext
-    val prefs = remember(context) { context.getSharedPreferences("app_background", Context.MODE_PRIVATE) }
+    val prefs = remember(context) { context.getSharedPreferences(BACKGROUND_PREFS, Context.MODE_PRIVATE) }
     var options by remember(prefs) { mutableStateOf(prefs.backgroundOptions()) }
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { store, _ -> options = store.backgroundOptions() }
@@ -77,7 +77,7 @@ internal fun AppBackground(backdrop: LayerBackdrop?, content: @Composable (Boole
         val uri = options.uri ?: return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, Uri.parse(uri))) { decoder, info, _ ->
+                ImageDecoder.decodeBitmap(context.imageSource(Uri.parse(uri))) { decoder, info, _ ->
                     val size = info.size
                     val scale = (maxOf(size.width, size.height) / 1440f).coerceAtLeast(1f)
                     decoder.setTargetSize((size.width / scale).toInt().coerceAtLeast(1), (size.height / scale).toInt().coerceAtLeast(1))

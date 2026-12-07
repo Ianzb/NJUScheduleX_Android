@@ -11,6 +11,73 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LearningIntegrationTest {
+    @Test fun manualCourseBackupsPreserveGeneratedRulesAndReflectDeletion() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()
+        try {
+            val repo = ScheduleRepository(db)
+            val draft = PlannedCourse(Course(tableId = 0, name = "手动课程"), emptyList())
+            val tableId = repo.saveEdit(null, draft, Personal(notes = "课堂笔记"))
+            val entry = repo.dao.snapshot(tableId).single()
+            assertTrue(entry.meetings.isEmpty())
+            assertEquals("课堂笔记", entry.personal?.notes)
+
+            val session = StudyClassSession(java.time.LocalDate.parse("2026-12-07"), 1, 1).encode()
+            val examId = repo.dao.insertExam(Exam(tableId = tableId, courseId = entry.course.id,
+                title = "期中考核", date = "2026-12-07", time = "08:00", classSession = session))
+            repo.dao.saveTask(StudyTask(tableId = tableId, courseId = entry.course.id, examId = examId,
+                title = "准备材料", due = "2026-12-07T08:00", classSession = session))
+            val generated = requireNotNull(draftFromLanguage("周一第一节课提前半小时设闹钟",
+                RulePreset.Custom.newRule(tableId), listOf(entry))).copy(courseId = entry.course.id)
+            repo.saveEditedRule(generated)
+            repo.dao.saveRule(CourseRule(tableId = tableId, courseId = null, kind = RuleKind.Reminder.name))
+            val linkedRule = repo.dao.rules(tableId).single { it.courseId != null }
+
+            fun roundTrip(file: BackupFile) = BackupCodec.read(BackupCodec.encode(file).byteInputStream())
+            val options = AppOptions(widgetFontSize = 18)
+            val beforeDeletion = roundTrip(repo.exportBackup(options, tableId))
+            assertEquals(options, beforeDeletion.options)
+            assertEquals(generated.options, beforeDeletion.tables.single().rules.first { it.courseIndex == 0 }.rule.options)
+
+            assertEquals(listOf(linkedRule.id), repo.removeCourse(entry.course))
+            assertTrue(repo.dao.snapshot(tableId).isEmpty())
+            assertNull(repo.dao.personal(entry.course.id))
+            assertNull(repo.dao.rules(tableId).single().courseId)
+            val exam = repo.dao.exams(tableId).single()
+            assertNull(exam.courseId)
+            assertNull(exam.classSession)
+            assertEquals("08:00", exam.time)
+            val task = repo.dao.tasks(tableId).single()
+            assertNull(task.courseId)
+            assertNull(task.classSession)
+            assertEquals(examId, task.examId)
+            assertEquals("2026-12-07T08:00", task.due)
+
+            val afterDeletion = roundTrip(repo.exportBackup(options, tableId))
+            assertTrue(afterDeletion.tables.single().entries.isEmpty())
+            assertNull(afterDeletion.tables.single().exams.single().course)
+            assertNull(afterDeletion.tables.single().tasks.single().course)
+
+            val result = repo.restoreBackup(beforeDeletion)
+            assertEquals(1, result.added)
+            val restoredTable = requireNotNull(result.activeId)
+            assertNotEquals(tableId, restoredTable)
+            assertTrue(repo.dao.snapshot(tableId).isEmpty())
+            val restored = repo.dao.snapshot(restoredTable).single()
+            assertEquals("手动课程", restored.course.name)
+            assertTrue(restored.meetings.isEmpty())
+            assertEquals("课堂笔记", restored.personal?.notes)
+            val restoredRule = repo.dao.rules(restoredTable).single { it.courseId != null }
+            assertEquals(restored.course.id, restoredRule.courseId)
+            assertEquals(generated.options, restoredRule.options)
+            assertEquals(restored.course.id, repo.dao.exams(restoredTable).single().courseId)
+            assertEquals(restored.course.id, repo.dao.tasks(restoredTable).single().courseId)
+            assertEquals(1, repo.restoreBackup(beforeDeletion).matched)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun importedFinalExamUsesSchoolTimeAndDoesNotDuplicateExistingExam() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, ScheduleDatabase::class.java).build()

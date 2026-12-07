@@ -60,19 +60,22 @@ internal class WebDavSettingsClient(
         }
     }
 
-    fun backup(options: AppOptions) = request("PUT",
-        BackupCodec.encode(BackupFile(options, emptyList(), null)).toByteArray(Charsets.UTF_8)) { }
+    fun backup(archive: BackupFile) = request("PUT",
+        BackupCodec.encode(archive).toByteArray(Charsets.UTF_8)) { }
 
-    fun restore(): AppOptions = request("GET") { connection ->
-        connection.inputStream.use(BackupCodec::read).also { require(it.tables.isEmpty()) }.options
+    fun restore(): BackupFile = request("GET") { connection ->
+        connection.inputStream.use(BackupCodec::read)
     }
 }
 
 @Composable
-internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -> Unit) {
+internal fun rememberWebDavBackup(
+    repository: ScheduleRepository, options: AppOptions, activeId: Long?,
+    onWorking: (Boolean) -> Unit, onPreview: (BackupFile) -> Unit,
+): () -> Unit {
     val context = LocalContext.current
     val strings = LocalResources.current
-    val prefs = remember(context) { context.getSharedPreferences("webdav_settings", Context.MODE_PRIVATE) }
+    val prefs = remember(context) { context.getSharedPreferences(WEBDAV_PREFS, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     var showDialog by rememberSaveable { mutableStateOf(false) }
     var address by rememberSaveable { mutableStateOf(prefs.getString("folder", "").orEmpty()) }
@@ -80,7 +83,8 @@ internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -
     var username by rememberSaveable { mutableStateOf(prefs.getString("username", "").orEmpty()) }
     var password by remember { mutableStateOf("") }
     var passwordEdited by remember { mutableStateOf(false) }
-    var operation by remember { mutableStateOf<Pair<Boolean, URI>?>(null) }
+    var uploadTarget by remember { mutableStateOf<URI?>(null) }
+    var pendingRestore by remember { mutableStateOf<BackupFile?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableIntStateOf(0) }
     val savedAddress = prefs.getString("folder", "").orEmpty()
@@ -120,15 +124,29 @@ internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -
         val secret = password
         val client = WebDavSettingsClient(target, account, secret)
         busy = true
+        onWorking(true)
         status = 0
         scope.launch {
             try {
                 val restored = withContext(Dispatchers.IO) {
                     when (upload) {
-                        true -> { client.backup(options); null }
+                        true -> {
+                            val archive = repository.fullBackup(context, options, activeId)
+                            client.backup(archive.copy(preferences = archive.preferences?.copy(
+                                webDavAddress = endpoint, webDavDirectory = folder, webDavUsername = account,
+                            )))
+                            null
+                        }
                         false -> client.restore()
                         null -> null
                     }
+                }
+                if (restored != null) {
+                    pendingRestore = restored
+                    showDialog = false
+                    password = ""
+                    passwordEdited = false
+                    return@launch
                 }
                 val saved = withContext(Dispatchers.IO) {
                     runCatching {
@@ -141,15 +159,7 @@ internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -
                     !saved && upload != null -> R.string.webdav_operation_password_not_saved
                     !saved -> R.string.webdav_connection_save_failed
                     upload == true -> R.string.webdav_saved
-                    upload == false -> R.string.webdav_restored
                     else -> R.string.webdav_connection_saved
-                }
-                if (restored != null) {
-                    showDialog = false
-                    password = ""
-                    passwordEdited = false
-                    onRestore(restored)
-                    android.widget.Toast.makeText(context, strings.getString(status), android.widget.Toast.LENGTH_SHORT).show()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -164,19 +174,21 @@ internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -
                 status = R.string.webdav_failed
             } finally {
                 busy = false
+                onWorking(false)
             }
         }
     }
-    ArrowPreference(title = strings.getString(R.string.webdav_settings_backup), onClick = {
-        status = 0
-        showDialog = true
-    })
     RetainedDialog(Unit.takeIf { showDialog }) { _, show, finish ->
         fun close() {
-            if (!busy) { showDialog = false; password = ""; passwordEdited = false; operation = null }
+            if (!busy) { showDialog = false; password = ""; passwordEdited = false; uploadTarget = null }
         }
-        val confirm = operation
-        GlassDialog(show = show, onDismissFinished = finish, title = strings.getString(R.string.webdav_settings_backup),
+        val confirm = uploadTarget
+        GlassDialog(show = show, onDismissFinished = {
+            finish()
+            val archive = pendingRestore
+            pendingRestore = null
+            archive?.let(onPreview)
+        }, title = strings.getString(R.string.webdav_settings_backup),
             backdrop = LocalScheduleBackdrop.current, onDismissRequest = ::close) {
             Column {
                 DialogScrollColumn(Modifier.weight(1f, fill = false), spacing = 8.dp) {
@@ -206,24 +218,31 @@ internal fun WebDavSettingsBackup(options: AppOptions, onRestore: (AppOptions) -
                         ArrowPreference(title = strings.getString(R.string.webdav_save_connection), enabled = canProceed,
                             onClick = { selectedTarget()?.let { run(null, it) } })
                     } else {
-                        Description(strings.getString(if (confirm.first) R.string.webdav_confirm_upload else R.string.webdav_confirm_restore))
-                        Description(confirm.second.path)
+                        Description(strings.getString(R.string.webdav_confirm_upload))
+                        Description(confirm.path)
                     }
                     if (busy) Description(strings.getString(R.string.processing))
                     if (status != 0) Description(strings.getString(status))
                 }
                 DialogActions {
-                    DialogAction(strings.getString(R.string.cancel), { if (confirm == null) close() else operation = null },
+                    DialogAction(strings.getString(R.string.cancel), { if (confirm == null) close() else uploadTarget = null },
                         Modifier.weight(1f), enabled = show && !busy)
                     if (confirm == null) {
-                        DialogAction(strings.getString(R.string.webdav_restore), { selectedTarget()?.let { operation = false to it } },
+                        DialogAction(strings.getString(R.string.webdav_restore), { selectedTarget()?.let { run(false, it) } },
                             Modifier.weight(1f), enabled = show && canProceed)
-                        DialogAction(strings.getString(R.string.webdav_upload), { selectedTarget()?.let { operation = true to it } },
+                        DialogAction(strings.getString(R.string.webdav_upload), { selectedTarget()?.let { uploadTarget = it } },
                             Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show && canProceed)
-                    } else DialogAction(strings.getString(R.string.ok), { operation = null; run(confirm.first, confirm.second) },
+                    } else DialogAction(strings.getString(R.string.ok), { uploadTarget = null; run(true, confirm) },
                         Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show && !busy)
                 }
             }
         }
+    }
+    return {
+        address = prefs.getString("folder", "").orEmpty()
+        directory = prefs.getString("directory", "").orEmpty()
+        username = prefs.getString("username", "").orEmpty()
+        status = 0
+        showDialog = true
     }
 }

@@ -56,6 +56,7 @@ internal fun SettingsPage(
     onLiveTest: () -> Unit,
     onIslandPresets: () -> Unit,
     onAdvanced: () -> Unit,
+    onRuleModel: () -> Unit,
     onAbout: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -79,6 +80,10 @@ internal fun SettingsPage(
 
     val localBackup = if (section == SettingsSection.App)
         rememberLocalBackupActions(repository, options, table?.id, onBackupWorking, onBackupRestored) else null
+
+    val openWebDav = localBackup?.let {
+        rememberWebDavBackup(repository, options, table?.id, onBackupWorking, it.preview)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -235,6 +240,9 @@ internal fun SettingsPage(
                     label = { "$it sp" }, preview = { WidgetFontPreview(it) }) { onOptions(options.copy(widgetFontSize = it)) }
             },
         )
+        if (section == SettingsSection.Automation) settingsGroup(R.string.rule_from_sentence,
+            SettingsRow(R.string.rule_model_title) { RuleModelPreference(onRuleModel) },
+        )
         if (section == SettingsSection.Automation) settingsGroup(R.string.class_alarm_settings,
             SettingsRow(R.string.class_alarm_mode) {
                 SettingsDropdown(R.string.class_alarm_mode,
@@ -290,7 +298,10 @@ internal fun SettingsPage(
                     enabled = !localBackup.busy, onClick = localBackup.import,
                 )
             },
-            SettingsRow(R.string.webdav_settings_backup) { WebDavSettingsBackup(options, onOptions) },
+            SettingsRow(R.string.webdav_settings_backup) {
+                ArrowPreference(title = stringResource(R.string.webdav_settings_backup),
+                    enabled = !localBackup.busy, onClick = { openWebDav?.invoke() })
+            },
         )
         if (section == SettingsSection.App) settingsGroup(R.string.settings_update,
             SettingsRow(R.string.check_update_on_launch) {

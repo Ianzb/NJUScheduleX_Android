@@ -1,0 +1,26 @@
+<resources>
+    <string name="rule_model_title">AI model API</string>
+    <string name="rule_model_disabled">Disabled</string>
+    <string name="rule_model_enable">Enable AI parsing</string>
+    <string name="rule_model_address">HTTPS API endpoint</string>
+    <string name="rule_model_name">Model name</string>
+    <string name="rule_model_key">API key</string>
+    <string name="rule_model_test">Test connection</string>
+    <string name="rule_model_test_ok">Connected. The model returned a valid rule.</string>
+    <string name="rule_model_generate">Parse with AI</string>
+    <string name="rule_model_send_summary">AI parsing sends your description to %1$s</string>
+    <string name="rule_model_invalid_settings">Enter a valid HTTPS endpoint and a model name.</string>
+    <string name="rule_model_auth_failed">Authentication failed. Check the API key and service permissions.</string>
+    <string name="rule_model_not_found">Endpoint or model not found. Check the address and model name.</string>
+    <string name="rule_model_rate_limit">The service limit was reached. Try again later.</string>
+    <string name="rule_model_failed">The request failed. Check the connection or use the offline parser.</string>
+    <string name="rule_model_bad_response">The model returned an invalid rule. Try again or use the offline parser.</string>
+    <string name="rule_model_unsupported">Could not generate a rule. Check the course name and describe one action at a time.</string>
+    <string name="rule_model_draft_changed">The draft or sentence changed while waiting. Generate the rule again.</string>
+    <string name="rule_sentence_ready">The draft is filled in. Review the trigger and action before saving.</string>
+    <string name="rule_model_connection">API configuration</string>
+    <string name="rule_model_enable_summary">Show the AI parsing option in Smart rule generation</string>
+    <string name="rule_model_key_help">The key is encrypted on this device. To remove it, clear the field and save.</string>
+    <string name="rule_model_credentials">Credentials</string>
+    <string name="rule_model_key_unavailable">The saved API key could not be read. Enter it again.</string>
+</resources>

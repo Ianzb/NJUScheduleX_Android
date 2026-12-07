@@ -22,7 +22,9 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-internal data class LocalBackupActions(val busy: Boolean, val export: () -> Unit, val import: () -> Unit)
+internal data class LocalBackupActions(
+    val busy: Boolean, val export: () -> Unit, val import: () -> Unit, val preview: (BackupFile) -> Unit,
+)
 
 @Composable
 internal fun rememberLocalBackupActions(
@@ -41,9 +43,7 @@ internal fun rememberLocalBackupActions(
     var useTimetables by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var showExport by rememberSaveable { mutableStateOf(false) }
-    var pendingExport by remember { mutableStateOf<Boolean?>(null) }
-    var includeTimetables by rememberSaveable { mutableStateOf(false) }
-    var exportTimetables by rememberSaveable { mutableStateOf(false) }
+    var chooseFile by remember { mutableStateOf(false) }
 
     fun runOperation(onError: Int, operation: suspend () -> String?) {
         if (busy) return
@@ -67,8 +67,7 @@ internal fun rememberLocalBackupActions(
     BackHandler(enabled = busy) { }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { file ->
         if (file != null) runOperation(R.string.backup_write_error) {
-            val snapshot = if (exportTimetables) repository.exportBackup(options, activeId)
-                else BackupFile(options, emptyList(), null)
+            val snapshot = repository.fullBackup(context, options, activeId)
             withContext(Dispatchers.IO) {
                 val encoded = BackupCodec.encode(snapshot)
                 val output = resolver.openOutputStream(file, "wt") ?: throw IOException("Backup not writable")
@@ -93,23 +92,17 @@ internal fun rememberLocalBackupActions(
     RetainedDialog(Unit.takeIf { showExport }) { _, show, finish ->
         GlassDialog(show = show, onDismissFinished = {
             finish()
-            val include = pendingExport
-            pendingExport = null
-            if (include != null) {
-                exportTimetables = include
-                create.launch(if (include) "NJUScheduleX-${LocalDate.now()}.json" else "NJUScheduleX_settings.json")
+            if (chooseFile) {
+                chooseFile = false
+                create.launch("NJUScheduleX-${LocalDate.now()}.json")
             }
         }, backdrop = LocalScheduleBackdrop.current, title = strings.getString(R.string.export_settings),
+            summary = strings.getString(R.string.backup_contents_summary),
             onDismissRequest = { showExport = false }) {
-            top.yukonga.miuix.kmp.glass.GlassCard(Modifier.fillMaxWidth()) {
-                SwitchPreference(title = strings.getString(R.string.backup_include_timetables),
-                    summary = strings.getString(R.string.backup_contents_summary),
-                    checked = includeTimetables, onCheckedChange = { includeTimetables = it }, enabled = show)
-            }
             DialogActions {
                 DialogAction(strings.getString(R.string.cancel), { showExport = false }, Modifier.weight(1f), enabled = show)
                 DialogAction(strings.getString(R.string.export_settings), {
-                    pendingExport = includeTimetables
+                    chooseFile = true
                     showExport = false
                 }, Modifier.weight(1f), GlassDialogButtonRole.Primary, enabled = show)
             }
@@ -127,7 +120,16 @@ internal fun rememberLocalBackupActions(
             onDismissRequest = { if (!busy) pending = null },
         ) {
             if (hasTimetables) {
-                Description(strings.getString(R.string.backup_duplicates))
+                if (useTimetables) {
+                    Description(strings.getString(R.string.backup_duplicates))
+                    if (archive.tables.any { it.autoSync != null }) {
+                        Description(strings.getString(R.string.backup_sync_confirm))
+                    }
+                }
+                if (useSettings) Description(strings.getString(R.string.backup_settings_confirm))
+                if (useTimetables && archive.activeIndex != null) {
+                    Description(strings.getString(R.string.backup_active_timetable))
+                }
                 top.yukonga.miuix.kmp.glass.GlassCard(Modifier.fillMaxWidth()) {
                     SwitchPreference(
                         checked = useTimetables, onCheckedChange = { useTimetables = it },
@@ -142,11 +144,12 @@ internal fun rememberLocalBackupActions(
             DialogActions {
                 DialogAction(strings.getString(R.string.cancel), { if (!busy) pending = null }, Modifier.weight(1f))
                 DialogAction(strings.getString(R.string.restore), {
-                    val restoreOptions = archive.options.takeIf { useSettings }
+                    val restoreSettings = useSettings
+                    val restoreOptions = archive.options.takeIf { restoreSettings }
                     val restoreTimetables = hasTimetables && useTimetables
                     pending = null
                     runOperation(R.string.backup_restore_error) {
-                        val result = if (restoreTimetables) repository.restoreBackup(archive) else null
+                        val result = repository.applyBackup(context, archive, restoreSettings, restoreTimetables)
                         onRestored(result, restoreOptions)
                         if (result == null) strings.getString(R.string.file_import_ok)
                         else strings.getString(R.string.backup_restored, result.added, result.matched)
@@ -156,8 +159,12 @@ internal fun rememberLocalBackupActions(
             }
         }
     }
-    return LocalBackupActions(busy, export = {
-        includeTimetables = false
-        showExport = true
-    }, import = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
+    return LocalBackupActions(busy, export = { showExport = true },
+        import = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+        preview = { archive ->
+            useSettings = true
+            useTimetables = true
+            pending = archive
+        },
+    )
 }

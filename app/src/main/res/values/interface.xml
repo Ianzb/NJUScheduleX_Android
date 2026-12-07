@@ -27,17 +27,17 @@
     <string name="allow_notifications_summary">在系统通知中接收闹钟和课程提醒</string>
     <string name="any">不限</string>
     <string name="app_version">版本 %1$s</string>
-    <string name="apply_rule_sentence">填入规则</string>
+    <string name="apply_rule_sentence">语法解析</string>
     <string name="at_class_end">下课时</string>
     <string name="at_class_start">上课时</string>
     <string name="back">返回</string>
     <string name="backup_contents">备份内容</string>
-    <string name="backup_contents_summary">备份包含课程时间、地点和个人笔记等资料。学校登录会话和密码不会写入备份文件。</string>
+    <string name="backup_contents_summary">备份包含应用设置、全部课表、课程资料、考试、待办和自动化规则。密码和登录会话仅留在本机。</string>
     <string name="backup_counts">%1$d 份课表，%2$d 门课程。</string>
-    <string name="backup_duplicates">相同课表会跳过。同名但内容不同的课表会另存一份。</string>
+    <string name="backup_duplicates">相同课表会跳过，同名但内容不同的课表会另存一份。</string>
     <string name="backup_exported">已导出 %1$d 份课表及应用设置</string>
     <string name="backup_read_error">无法读取此备份。请检查文件格式和版本。</string>
-    <string name="backup_restore_error">恢复失败。原有课表已保留。</string>
+    <string name="backup_restore_error">恢复失败，请检查备份后重试。</string>
     <string name="backup_restored">恢复 %1$d 份课表，跳过 %2$d 份相同课表</string>
     <string name="backup_save_copy">同名且内容不同的课表会另存为副本。</string>
     <string name="backup_write_error">无法写入备份。请重新选择保存位置。</string>
@@ -113,8 +113,10 @@
     <string name="date">日期</string>
     <string name="date_schedule">当天安排</string>
     <string name="delete_course">删除课程</string>
-    <string name="delete_course_summary">将同时删除该课程的上课安排和个人资料。</string>
-    <string name="delete_course_title">删除课程？</string>
+    <string name="delete_course_summary">将删除此课程的上课安排、附加项和专属规则。关联的考试和待办会保留，并解除课程关联。</string>
+    <string name="delete_course_failed">无法删除课程，请重试。</string>
+    <string name="courses_outside_week">本周未安排的其他课程</string>
+    <string name="delete_course_title">删除「%1$s」？</string>
     <string name="delete_exam">删除考试</string>
     <string name="delete_record_summary">此操作会移除此条记录。</string>
     <string name="delete_rule">删除规则</string>
@@ -155,7 +157,7 @@
     <string name="exam_information">考试信息</string>
     <string name="exam_location">考试地点</string>
     <string name="exam_time">考试时间</string>
-    <string name="example_rule_sentence">例如：上午第一节课前 45 分钟设闹钟</string>
+    <string name="example_rule_sentence">例如：双周周二、四，第一节课提前半小时叫醒我</string>
     <string name="export_backup">导出备份</string>
     <string name="export_backup_summary">将课表、课程资料和应用设置保存为 JSON</string>
     <string name="field_name">项目名称</string>
@@ -189,7 +191,7 @@
     <string name="instructor">教师</string>
     <string name="invalid_due_time">请选择有效的截止时间</string>
     <string name="invalid_reminder_minutes">请填写 0–10080 分钟</string>
-    <string name="invalid_rule_sentence">请描述闹钟、提醒或课程实况</string>
+    <string name="invalid_rule_sentence">请描述一个闹钟、通知或静音动作，写清触发时间。</string>
     <string name="invalid_rule_time">请检查执行时间。提前或延后最多 24 小时。</string>
     <string name="item_name">物品名称</string>
     <string name="enter_items">逐项填写物品</string>
@@ -330,7 +332,7 @@
     <string name="rule_actions">执行动作</string>
     <string name="rule_drag_accessibility">拖动排序 %1$s</string>
     <string name="rule_enabled_accessibility">启用 %1$s</string>
-    <string name="rule_from_sentence">用一句话建规则</string>
+    <string name="rule_from_sentence">智能生成规则</string>
     <string name="rule_name">规则名称</string>
     <string name="rule_paused">此规则已暂停</string>
     <string name="rule_trigger">何时执行</string>
@@ -468,7 +470,7 @@
     <string name="view_upstream">查看上游项目</string>
     <string name="week_number">第 %1$d 周</string>
     <string name="weekday">星期</string>
-    <string name="write_rule_sentence">填写一句话</string>
+    <string name="write_rule_sentence">描述要生成的规则</string>
     <string name="year">年份</string>
     <string name="makeup_day_schedule">按第 %1$d 周 · %2$s 上课</string>
     <string name="class_timing_offset">%1$s %2$d 分钟</string>
@@ -624,4 +626,6 @@
     <string name="course_information_items">信息项</string>
     <string name="linked_tasks">关联待办</string>
     <string name="edit_items">编辑物品</string>
+    <string name="backup_sync_confirm">恢复课表时会应用备份中的自动同步设置，可能覆盖同一课表在本机的设置。</string>
+    <string name="backup_active_timetable">恢复后会切换到备份中选中的课表。</string>
 </resources>

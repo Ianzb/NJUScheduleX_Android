@@ -31,12 +31,12 @@
     <string name="check_update_summary">Current version %s</string>
     <string name="check_update_checking">Checking…</string>
     <string name="export_settings">Export Settings</string>
-    <string name="export_settings_summary">Save app settings with an option to include timetables and course data</string>
+    <string name="export_settings_summary">Back up all app settings and timetable data to a JSON file</string>
     <string name="import_settings">Import Settings</string>
     <string name="import_settings_summary">Restore settings or timetables from a JSON file</string>
     <string name="backup_include_timetables">Include timetables</string>
     <string name="backup_restore_timetables">Restore timetables</string>
-    <string name="backup_settings_confirm">Replace current app settings with the settings in this file?</string>
+    <string name="backup_settings_confirm">Restoring settings replaces the current app settings on this device.</string>
     <string name="current_changelog_unavailable">No changelog is available for this version.</string>
     <string name="changelog_confirm">Confirm</string>
 </resources>

@@ -10,10 +10,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal object WebDavPassword {
-    private const val alias = "webdav_password"
-    private const val transformation = "AES/GCM/NoPadding"
-    private const val ivSize = 12
+internal val WebDavPassword = LocalSecret("webdav_password")
+
+internal class LocalSecret(private val alias: String) {
+
+    private val transformation = "AES/GCM/NoPadding"
+    private val ivSize = 12
 
     fun encrypt(password: String, address: String, username: String): String {
         val cipher = Cipher.getInstance(transformation)

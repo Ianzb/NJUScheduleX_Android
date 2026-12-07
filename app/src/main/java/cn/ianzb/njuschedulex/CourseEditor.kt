@@ -50,7 +50,7 @@ internal fun CourseEditor(
             val activeWeeks = SchoolImport.parseWeeks(it.weeks).orEmpty()
             MeetingDraft(it.day, it.start.coerceAtLeast(1), it.end.coerceAtLeast(1),
                 if (it.weeks.isBlank()) weeks.toSet() else activeWeeks.toSet(), it.place, unspecifiedWeeks = it.weeks.isBlank())
-        } ?: listOf(MeetingDraft(end = minOf(2, periodCount), weeks = weeks.toSet()))
+        }.orEmpty()
     }
     var name by remember { mutableStateOf(original.name) }
     var teacher by remember { mutableStateOf(original.teacher) }
@@ -146,7 +146,10 @@ internal fun CourseEditor(
                 }
             }
         }
-        PageAction(strings.getString(R.string.add_session), ScheduleIcons.Add) {
+        if (meetings.isEmpty()) Group(strings.getString(R.string.class_sessions)) {
+            Description(strings.getString(R.string.no_class_sessions))
+        }
+        PageAction(strings.getString(R.string.add_session), ScheduleIcons.Add, enabled = !busy) {
             meetings = meetings + MeetingDraft(end = minOf(2, periodCount), weeks = weeks.toSet())
         }
         val presetIds = presets.mapTo(mutableSetOf(), CourseField::id)

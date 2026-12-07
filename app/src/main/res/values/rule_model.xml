@@ -1,0 +1,26 @@
+<resources>
+    <string name="rule_model_title">大模型接口</string>
+    <string name="rule_model_disabled">未启用</string>
+    <string name="rule_model_enable">启用大模型解析</string>
+    <string name="rule_model_address">HTTPS 接口地址</string>
+    <string name="rule_model_name">模型名称</string>
+    <string name="rule_model_key">API 密钥</string>
+    <string name="rule_model_test">测试连接</string>
+    <string name="rule_model_test_ok">连接成功，模型已返回有效规则。</string>
+    <string name="rule_model_generate">大模型解析</string>
+    <string name="rule_model_send_summary">大模型解析会将描述发送到 %1$s</string>
+    <string name="rule_model_invalid_settings">请输入有效的 HTTPS 接口地址和模型名称。</string>
+    <string name="rule_model_auth_failed">鉴权失败，请检查 API 密钥和服务权限。</string>
+    <string name="rule_model_not_found">找不到接口或模型，请检查地址和模型名称。</string>
+    <string name="rule_model_rate_limit">请求达到服务限制，请稍后再试。</string>
+    <string name="rule_model_failed">大模型请求失败，请检查连接或使用本地解析。</string>
+    <string name="rule_model_bad_response">大模型没有返回有效规则，可以重试或使用本地解析。</string>
+    <string name="rule_model_unsupported">无法生成这条规则。请确认课程名称，每次描述一个动作。</string>
+    <string name="rule_model_draft_changed">等待期间已修改规则或输入，请重新生成。</string>
+    <string name="rule_sentence_ready">已填入编辑页，请核对触发条件和动作后保存。</string>
+    <string name="rule_model_connection">接口配置</string>
+    <string name="rule_model_enable_summary">在智能生成规则中显示大模型解析选项</string>
+    <string name="rule_model_key_help">密钥加密保存在本机。清空后保存即可移除密钥。</string>
+    <string name="rule_model_credentials">密钥</string>
+    <string name="rule_model_key_unavailable">无法读取已保存的密钥，请重新输入。</string>
+</resources>

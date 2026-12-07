@@ -166,6 +166,12 @@ abstract class ScheduleDao {
     @Query("DELETE FROM Course WHERE id = :id")
     abstract suspend fun deleteCourse(id: Long)
 
+    @Query("UPDATE Exam SET classSession = NULL WHERE courseId = :courseId AND classSession IS NOT NULL")
+    abstract suspend fun clearExamCourseSessions(courseId: Long)
+
+    @Query("UPDATE StudyTask SET classSession = NULL WHERE courseId = :courseId AND classSession IS NOT NULL")
+    abstract suspend fun clearTaskCourseSessions(courseId: Long)
+
     @Upsert
     abstract suspend fun savePersonal(personal: Personal)
 
@@ -398,6 +404,14 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
         removedRules
     }
     val dao = db.schedule()
+
+    internal suspend fun removeCourse(course: Course): List<Long> = db.withTransaction {
+        val ruleIds = dao.rules(course.tableId).filter { it.courseId == course.id }.map(CourseRule::id)
+        dao.clearExamCourseSessions(course.id)
+        dao.clearTaskCourseSessions(course.id)
+        dao.deleteCourse(course.id)
+        ruleIds
+    }
 
     suspend fun saveEdit(table: Timetable?, draft: PlannedCourse, personal: Personal): Long =
         db.withTransaction {
@@ -715,12 +729,14 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
             StudySnapshot(dao.tasks(table.id), dao.exams(table.id)))
     }
 
-    internal suspend fun exportBackup(options: AppOptions, activeId: Long?): BackupFile = db.withTransaction {
+    internal suspend fun exportBackup(
+        options: AppOptions, activeId: Long?, syncEnabled: (Long) -> Boolean? = { null },
+    ): BackupFile = db.withTransaction {
         val tables = dao.allTables()
         val activeIndex = tables.indexOfFirst { it.id == activeId }.takeIf { it >= 0 }
         BackupFile(
             options = options,
-            tables = tables.map { backupTable(it) },
+            tables = tables.map { backupTable(it).copy(autoSync = syncEnabled(it.id)) },
             activeIndex = activeIndex,
         )
     }
@@ -742,7 +758,7 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
                     if (candidate == base || source to candidate !in namesInBackup) break
                 } else if ((candidate == base || source to candidate !in namesInBackup) &&
                     backupTable(target) ==
-                    item.copy(table = item.table.copy(term = candidate))) {
+                    item.copy(table = item.table.copy(term = candidate), autoSync = null)) {
                     break
                 }
                 candidate = if (suffix == 1) "$base（备份）" else "$base（备份 $suffix）"
@@ -777,7 +793,10 @@ class ScheduleRepository(private val db: ScheduleDatabase) {
                 id
             }
         }
-        RestoreResult(file.activeIndex?.let { restoredIds[it] }, added, restoredIds.size - added)
+        RestoreResult(
+            file.activeIndex?.let { restoredIds[it] }, added, restoredIds.size - added,
+            file.tables.zip(restoredIds).mapNotNull { (table, id) -> table.autoSync?.let { id to it } }.toMap(),
+        )
     }
 
     private suspend fun backupTable(table: Timetable): BackupTable {

@@ -39,8 +39,8 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal const val CAMPUS_PROFILE_PREFS = "campus_profile"
-private const val NAME = "display_name"
-private const val AVATAR = "avatar"
+internal const val CAMPUS_DISPLAY_NAME = "display_name"
+internal const val CAMPUS_AVATAR = "avatar"
 internal const val CAMPUS_SIGNED_IN = "signed_in"
 
 internal data class CampusProfile(val signedIn: Boolean, val name: String, val avatar: String)
@@ -49,8 +49,8 @@ internal data class CampusProfile(val signedIn: Boolean, val name: String, val a
 internal fun rememberCampusProfile(): CampusProfile {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences(CAMPUS_PROFILE_PREFS, Context.MODE_PRIVATE) }
-    fun read() = CampusProfile(prefs.getBoolean(CAMPUS_SIGNED_IN, false), prefs.getString(NAME, "").orEmpty(),
-        prefs.getString(AVATAR, "").orEmpty())
+    fun read() = CampusProfile(prefs.getBoolean(CAMPUS_SIGNED_IN, false), prefs.getString(CAMPUS_DISPLAY_NAME, "").orEmpty(),
+        prefs.getString(CAMPUS_AVATAR, "").orEmpty())
     var profile by remember(prefs) { mutableStateOf(read()) }
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> profile = read() }
@@ -76,7 +76,7 @@ internal fun rememberCampusAvatar(avatar: String): ImageBitmap? {
     val bitmap by produceState<ImageBitmap?>(null, context, avatar) {
         value = withContext(Dispatchers.IO) {
             if (avatar.isBlank()) null else runCatching {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, Uri.parse(avatar))) { decoder, info, _ ->
+                ImageDecoder.decodeBitmap(context.imageSource(Uri.parse(avatar))) { decoder, info, _ ->
                     decoder.setTargetSampleSize((maxOf(info.size.width, info.size.height) / 144).coerceAtLeast(1))
                 }.asImageBitmap()
             }.getOrNull()
@@ -115,7 +115,7 @@ internal fun CampusAccountPage(profile: CampusProfile, avatar: ImageBitmap?, sig
         if (uri != null && runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }.isSuccess) {
-            prefs.edit { putString(AVATAR, uri.toString()) }
+            prefs.edit { putString(CAMPUS_AVATAR, uri.toString()) }
             if (profile.avatar != uri.toString()) releaseAvatar(profile.avatar)
         }
     }
@@ -132,10 +132,10 @@ internal fun CampusAccountPage(profile: CampusProfile, avatar: ImageBitmap?, sig
             Input(stringResource(R.string.campus_display_name), draft) { draft = it.take(40) }
         }
         ArrowPreference(title = stringResource(R.string.save), enabled = draft.trim() != profile.name,
-            onClick = { prefs.edit { putString(NAME, draft.trim()) } })
+            onClick = { prefs.edit { putString(CAMPUS_DISPLAY_NAME, draft.trim()) } })
         ArrowPreference(title = stringResource(R.string.campus_pick_avatar), onClick = { pickAvatar.launch(arrayOf("image/*")) })
         if (profile.avatar.isNotBlank()) ArrowPreference(title = stringResource(R.string.campus_remove_avatar), onClick = {
-            prefs.edit { remove(AVATAR) }
+            prefs.edit { remove(CAMPUS_AVATAR) }
             releaseAvatar(profile.avatar)
         })
     }
@@ -148,7 +148,7 @@ internal fun CampusAccountPage(profile: CampusProfile, avatar: ImageBitmap?, sig
             try {
                 withContext(Dispatchers.IO) {
                     MobileSchoolSession(context).signOut()
-                    prefs.edit { remove(NAME); remove(AVATAR) }
+                    prefs.edit { remove(CAMPUS_DISPLAY_NAME); remove(CAMPUS_AVATAR) }
                     releaseAvatar(profile.avatar)
                 }
             } finally {

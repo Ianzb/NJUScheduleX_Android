@@ -58,12 +58,12 @@ class StudyWidgetTest {
                 views.zip(providers).forEach { (view, provider) ->
                     await { view.findViewById<TextView>(R.id.widget_title)?.text?.toString() == provider.second }
                 }
-                await { views[1].findViewById<TextView>(R.id.widget_one)?.text?.contains(name) == true }
+                await { views[1].findViewById<TextView>(R.id.widget_line_title)?.text?.contains(name) == true }
                 instrumentation.runOnMainSync {
                     val container = FrameLayout(activity)
                     container.addView(views[1])
                     activity.addContentView(container, FrameLayout.LayoutParams(600, 250))
-                    assertTrue(views[1].findViewById<TextView>(R.id.widget_one).performClick())
+                    assertTrue(views[1].findViewById<TextView>(R.id.widget_line_title).performClick())
                     (container.parent as? android.view.ViewGroup)?.removeView(container)
                 }
                 val automation = instrumentation.uiAutomation
@@ -74,7 +74,7 @@ class StudyWidgetTest {
                     app.repository.dao.saveTask(task.copy(completed = true))
                     StudyWidgets.refresh(app)
                 }
-                await { views[1].findViewById<TextView>(R.id.widget_one)?.text?.contains(name) == false }
+                await { views[1].findViewById<TextView>(R.id.widget_line_title)?.text?.contains(name) == false }
         } finally {
             instrumentation.runOnMainSync {
                 ids.forEach(host::deleteAppWidgetId)

@@ -70,6 +70,8 @@ import top.yukonga.miuix.kmp.nav.transition.NavMotion
 import top.yukonga.miuix.kmp.nav.transition.NavSettleSpec
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -200,11 +202,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Root, Search, CourseList, Detail, Edit, Sources, Login, Preview, TermSettings, WeekDisplay, LiveTest, IslandPresets, LiveTemplate, CourseFieldPresets, Task, ExamEdit, Review, RulesEdit, AutomationCalendar, ScheduleChange, Advanced, CampusAccount, About, ThirdParty, License }
+private enum class Page { Root, Search, CourseList, Detail, Edit, Sources, Login, Preview, TermSettings, WeekDisplay, LiveTest, IslandPresets, LiveTemplate, CourseFieldPresets, Task, ExamEdit, Review, RulesEdit, AutomationCalendar, ScheduleChange, Advanced, RuleModelSettings, CampusAccount, About, ThirdParty, License }
 private data class ScheduleRoute(val page: Page) : NavKey
 private val editorPages = setOf(
     Page.Edit, Page.TermSettings, Page.WeekDisplay, Page.Task, Page.ExamEdit,
-    Page.Review, Page.RulesEdit, Page.ScheduleChange, Page.LiveTemplate,
+    Page.Review, Page.RulesEdit, Page.ScheduleChange, Page.LiveTemplate, Page.RuleModelSettings,
 )
 
 private enum class HomeTab { Today, Timetable, Rules, Settings }
@@ -298,6 +300,8 @@ private fun ScheduleApp(
     val timetableState = rememberSaveableStateHolder()
     var detailOrigin by rememberSaveable { mutableStateOf(Page.Root) }
     var editingId by rememberSaveable { mutableLongStateOf(0) }
+    var addCourseOrigin by rememberSaveable { mutableStateOf(Page.Root) }
+    var deletingCourse by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf<String?>(null) }
     var source by rememberSaveable { mutableStateOf<SchoolSource?>(null) }
     LaunchedEffect(activePage) {
@@ -398,6 +402,12 @@ private fun ScheduleApp(
         activeId = id
         onRememberTable(id)
     }
+    fun addCourse() {
+        addCourseOrigin = if (activePage == Page.CourseList) Page.CourseList else Page.Root
+        editingId = 0
+        activePage = Page.Edit
+    }
+
     fun detail(id: Long, origin: Page = activePage) {
         editingId = id
         detailOrigin = origin.takeIf { it in listOf(Page.Search, Page.CourseList) } ?: Page.Root
@@ -478,7 +488,7 @@ private fun ScheduleApp(
         activePage = when (activePage) {
             Page.Preview -> Page.Sources
             Page.Login -> loginOrigin
-            Page.Edit -> if (editingId != 0L) Page.Detail else Page.Root
+            Page.Edit -> if (editingId != 0L) Page.Detail else addCourseOrigin
             Page.Detail -> detailOrigin
             Page.ScheduleChange -> Page.Detail
             Page.RulesEdit -> ruleOrigin
@@ -498,7 +508,7 @@ private fun ScheduleApp(
         val parent = when (destination) {
             Page.Search, Page.Root -> return listOf(Page.Root)
             Page.Detail -> detailOrigin
-            Page.Edit -> if (editingId == 0L) Page.Root else Page.Detail
+            Page.Edit -> if (editingId == 0L) addCourseOrigin else Page.Detail
             Page.ScheduleChange -> Page.Detail
             Page.RulesEdit -> ruleOrigin
             Page.Task, Page.ExamEdit -> studyOrigin
@@ -693,6 +703,7 @@ private fun ScheduleApp(
                                 Page.AutomationCalendar -> stringResource(R.string.holidays_and_makeup)
                                 Page.ScheduleChange -> strings.getString(R.string.edit_class_session)
                                 Page.Advanced -> stringResource(R.string.advanced_settings)
+                                Page.RuleModelSettings -> stringResource(R.string.rule_model_title)
                                 Page.CampusAccount -> stringResource(R.string.campus_account)
                                 Page.About -> stringResource(R.string.settings_about)
                                 Page.ThirdParty -> strings.getString(R.string.third_party_licenses)
@@ -721,91 +732,114 @@ private fun ScheduleApp(
                                     contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
                                     containerColor = if (transparentPage) Color.Transparent else surface,
                                     topBar = {
-                                        GlassTopAppBar(
-                                            title = title,
-                                            subtitle = campusProfile.name.takeIf { root && tabPage == HomeTab.Today &&
-                                                campusProfile.signedIn && it.isNotBlank() }.orEmpty(),
-                                            contentModifier = Modifier.glassSearchBarTransition(searchExpanded, blurActive) { 1f }
-                                                .windowInsetsPadding(topInsets),
-                                            defaultWindowInsetsPadding = false,
-                                            centerObstructionStart = if (rail && !railState.expanded && railState.collapsedWidth > 0.dp)
-                                                railState.collapsedStart else Dp.Unspecified,
-                                            expandable = expandable,
-                                            titleAlpha = {
-                                                when {
-                                                    page == Page.About -> ((aboutScroll - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                                                    root && rail -> railProgress()
-                                                    else -> 1f
-                                                }
-                                            },
-                                            scrollBehavior = scrollBehavior,
-                                            backdrop = headerBackdrop,
-                                            progressiveBlur = blurActive,
-                                            bandBrush = GlassTopAppBarDefaults.bandBrush(surface),
-                                            navigationIcon = {
-                                                if (root && !rail) {
-                                                    CampusAccountButton(campusProfile, campusAvatar) { activePage = Page.CampusAccount }
-                                                } else if (!root) {
-                                                    val icon = when {
-                                                        editor != null -> ScheduleIcons.Close
-                                                        isRuntimeShaderSupported() -> ScheduleIcons.ChevronBackward
-                                                        else -> ScheduleIcons.Back
+                                        val wallpaperBlur = pageHasBackground && headerBackdrop != null
+                                        Box {
+                                            if (wallpaperBlur) {
+                                                val scrolled by remember(scrollBehavior) {
+                                                    derivedStateOf {
+                                                        scrollBehavior.state.contentOffset < -1f ||
+                                                            scrollBehavior.state.overscrollOffset < -1f
                                                     }
-                                                    HeaderIcon(icon, if (editor != null) strings.getString(R.string.cancel) else strings.getString(R.string.back),
-                                                        enabled = editor?.controls?.busy != true, action = ::requestBack)
                                                 }
-                                            },
-                                            actions = {
-                                                if (root && rail) {
-                                                    CampusAccountButton(campusProfile, campusAvatar) { activePage = Page.CampusAccount }
-                                                }
-                                                when {
-                                                    root && tabPage == HomeTab.Timetable -> {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                            if (table != null && week != table.currentWeek(now.toLocalDate())) {
-                                                                HeaderIcon(ScheduleIcons.TimeLapse, stringResource(R.string.return_to_week)) {
-                                                                    selectWeek(table.currentWeek(now.toLocalDate()))
+                                                val floatProgress = animateFloatAsState(
+                                                    targetValue = if (scrolled) 1f else 0f,
+                                                    animationSpec = tween(durationMillis = 100, easing = LinearEasing),
+                                                    label = "wallpaper header blur",
+                                                )
+                                                // Miuix's progressive top band always includes a surface-color scrim.
+                                                ScrollEdgeBand(headerBackdrop, top = true, modifier = Modifier.matchParentSize(),
+                                                    blurOnly = true, visibility = {
+                                                        if (expandable) scrollBehavior.state.collapsedFraction else floatProgress.value
+                                                    })
+                                            }
+                                            GlassTopAppBar(
+                                                title = title,
+                                                subtitle = campusProfile.name.takeIf { root && tabPage == HomeTab.Today &&
+                                                    campusProfile.signedIn && it.isNotBlank() }.orEmpty(),
+                                                contentModifier = Modifier.glassSearchBarTransition(searchExpanded, blurActive) { 1f }
+                                                    .windowInsetsPadding(topInsets),
+                                                defaultWindowInsetsPadding = false,
+                                                centerObstructionStart = if (rail && !railState.expanded && railState.collapsedWidth > 0.dp)
+                                                    railState.collapsedStart else Dp.Unspecified,
+                                                expandable = expandable,
+                                                titleAlpha = {
+                                                    when {
+                                                        page == Page.About -> ((aboutScroll - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                                        root && rail -> railProgress()
+                                                        else -> 1f
+                                                    }
+                                                },
+                                                scrollBehavior = scrollBehavior,
+                                                backdrop = headerBackdrop,
+                                                progressiveBlur = blurActive,
+                                                bandBrush = GlassTopAppBarDefaults.bandBrush(surface),
+                                                backgroundAlpha = { if (wallpaperBlur) 0f else 1f },
+                                                navigationIcon = {
+                                                    if (root && !rail) {
+                                                        CampusAccountButton(campusProfile, campusAvatar) { activePage = Page.CampusAccount }
+                                                    } else if (!root) {
+                                                        val icon = when {
+                                                            editor != null -> ScheduleIcons.Close
+                                                            isRuntimeShaderSupported() -> ScheduleIcons.ChevronBackward
+                                                            else -> ScheduleIcons.Back
+                                                        }
+                                                        HeaderIcon(icon, if (editor != null) strings.getString(R.string.cancel) else strings.getString(R.string.back),
+                                                            enabled = editor?.controls?.busy != true, action = ::requestBack)
+                                                    }
+                                                },
+                                                actions = {
+                                                    if (root && rail) {
+                                                        CampusAccountButton(campusProfile, campusAvatar) { activePage = Page.CampusAccount }
+                                                    }
+                                                    when {
+                                                        root && tabPage == HomeTab.Timetable -> {
+                                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                                if (table != null && week != table.currentWeek(now.toLocalDate())) {
+                                                                    HeaderIcon(ScheduleIcons.TimeLapse, stringResource(R.string.return_to_week)) {
+                                                                        selectWeek(table.currentWeek(now.toLocalDate()))
+                                                                    }
                                                                 }
+                                                                if (rail || options.liquidDock) HeaderIcon(ScheduleIcons.Search, strings.getString(R.string.search_courses)) { activePage = Page.Search }
+                                                                HeaderIcon(ScheduleIcons.Import, strings.getString(R.string.import_table)) { activePage = Page.Sources }
+                                                                HeaderIcon(ScheduleIcons.Add, strings.getString(R.string.add_course_manually), action = ::addCourse)
                                                             }
-                                                            if (rail || options.liquidDock) HeaderIcon(ScheduleIcons.Search, strings.getString(R.string.search_courses)) { activePage = Page.Search }
-                                                            HeaderIcon(ScheduleIcons.Import, strings.getString(R.string.import_table)) { activePage = Page.Sources }
-                                                            HeaderIcon(ScheduleIcons.Add, strings.getString(R.string.add_course_manually)) {
-                                                                editingId = 0
+                                                        }
+                                                        page == Page.CourseList ->
+                                                            HeaderIcon(ScheduleIcons.Add, strings.getString(R.string.add_course), action = ::addCourse)
+                                                        page == Page.Detail && entry != null ->
+                                                            HeaderIcon(ScheduleIcons.Edit, strings.getString(R.string.edit_course), enabled = !deletingCourse) {
                                                                 activePage = Page.Edit
                                                             }
+                                                        editor != null -> {
+                                                            val controls = editor.controls
+                                                            HeaderIcon(ScheduleIcons.Ok, if (controls?.busy == true) strings.getString(R.string.saving) else strings.getString(R.string.save),
+                                                                enabled = controls?.canSave == true && !controls.busy) {
+                                                                focusManager.clearFocus(force = true)
+                                                                controls?.save?.invoke()
+                                                            }
                                                         }
                                                     }
-                                                    page == Page.Detail && entry != null ->
-                                                        HeaderIcon(ScheduleIcons.Edit, strings.getString(R.string.edit_course)) { activePage = Page.Edit }
-                                                    editor != null -> {
-                                                        val controls = editor.controls
-                                                        HeaderIcon(ScheduleIcons.Ok, if (controls?.busy == true) strings.getString(R.string.saving) else strings.getString(R.string.save),
-                                                            enabled = controls?.canSave == true && !controls.busy) {
-                                                            focusManager.clearFocus(force = true)
-                                                            controls?.save?.invoke()
-                                                        }
+                                                },
+                                                bottomContent = {
+                                                    if (sectionPager != null) {
+                                                        val tabs = if (showRules) listOf(R.string.rules_reminders, R.string.rules_tasks, R.string.rules_exams)
+                                                            else SettingsSection.entries.map { it.label }
+                                                        GlassTabRow(
+                                                            tabs = tabs.map { stringResource(it) },
+                                                            selectedIndex = sectionPager.currentPage,
+                                                            onSelect = { index ->
+                                                                scope.launch { sectionPager.springAnimateToPage(index) }
+                                                            },
+                                                            backdrop = headerBackdrop,
+                                                            surfaceAlpha = if (scrollBehavior.state.contentOffset < -1f ||
+                                                                scrollBehavior.state.overscrollOffset < -1f) 1f else 0f,
+                                                            modifier = Modifier.fillMaxWidth().padding(horizontal = SchedulePageMargin)
+                                                                .padding(top = 6.dp, bottom = 12.dp),
+                                                        )
                                                     }
-                                                }
-                                            },
-                                            bottomContent = {
-                                                if (sectionPager != null) {
-                                                    val tabs = if (showRules) listOf(R.string.rules_reminders, R.string.rules_tasks, R.string.rules_exams)
-                                                        else SettingsSection.entries.map { it.label }
-                                                    GlassTabRow(
-                                                        tabs = tabs.map { stringResource(it) },
-                                                        selectedIndex = sectionPager.currentPage,
-                                                        onSelect = { index ->
-                                                            scope.launch { sectionPager.springAnimateToPage(index) }
-                                                        },
-                                                        backdrop = headerBackdrop,
-                                                        surfaceAlpha = if (scrollBehavior.state.contentOffset < -1f ||
-                                                            scrollBehavior.state.overscrollOffset < -1f) 1f else 0f,
-                                                        modifier = Modifier.fillMaxWidth().padding(horizontal = SchedulePageMargin)
-                                                            .padding(top = 6.dp, bottom = 12.dp),
-                                                    )
-                                                }
-                                            },
-                                        )
+                                                },
+                                            )
+                                        }
                                     },
                                 ) { padding ->
                                     val bottom = maxOf(padding.calculateBottomPadding(), if (root && !rail) dockHeight else 0.dp)
@@ -867,7 +901,7 @@ private fun ScheduleApp(
                                                                     activePage = Page.CourseList
                                                                 },
                                                                 onImport = { activePage = Page.Sources },
-                                                                onAdd = { editingId = 0; activePage = Page.Edit },
+                                                                onAdd = ::addCourse,
                                                                 onDetail = { detail(it) },
                                                             )
                                                         }
@@ -942,10 +976,12 @@ private fun ScheduleApp(
                                                             onBackupRestored = { result, restoredOptions ->
                                                                 result?.activeId?.let(::activate)
                                                                 restoredOptions?.let(onOptions)
+                                                                scope.launch { reminders.refresh() }
                                                             },
                                                             onLiveTest = { activePage = Page.LiveTest },
                                                             onIslandPresets = { activePage = Page.IslandPresets },
                                                             onAdvanced = { activePage = Page.Advanced },
+                                                            onRuleModel = { activePage = Page.RuleModelSettings },
                                                             onAbout = { activePage = Page.About },
                                                             onReviewSync = { channel, pending ->
                                                                 importSession.reviewingSync = true
@@ -986,10 +1022,26 @@ private fun ScheduleApp(
                                                         openChange = { meeting ->
                                                         changingMeeting = meeting.id
                                                         activePage = Page.ScheduleChange
-                                                    }) {
-                                                        scope.launch {
-                                                            repository.dao.deleteCourse(current.course.id)
-                                                            back()
+                                                        },
+                                                        deleting = deletingCourse,
+                                                    ) {
+                                                        if (!deletingCourse) {
+                                                            deletingCourse = true
+                                                            scope.launch {
+                                                                try {
+                                                                    val ids = repository.removeCourse(current.course)
+                                                                    if (activePage == Page.Detail && editingId == current.course.id) back()
+                                                                    if (context.advancedBackend() != AdvancedBackend.None) {
+                                                                        alarmsToDismiss = ids.flatMap { reminders.obsoleteManagedAlarms(it) }
+                                                                    }
+                                                                } catch (cancelled: CancellationException) {
+                                                                    throw cancelled
+                                                                } catch (_: Exception) {
+                                                                    android.widget.Toast.makeText(context, R.string.delete_course_failed, android.widget.Toast.LENGTH_SHORT).show()
+                                                                } finally {
+                                                                    deletingCourse = false
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1116,6 +1168,7 @@ private fun ScheduleApp(
                                                     )
                                                 }
                                                 Page.Advanced -> AdvancedSettingsPage()
+                                                Page.RuleModelSettings -> RuleModelSettingsPage(onSaved = ::back)
                                                 Page.CampusAccount -> CampusAccountPage(campusProfile, campusAvatar) {
                                                     login(SchoolSource.MobileApp, Page.CampusAccount)
                                                 }

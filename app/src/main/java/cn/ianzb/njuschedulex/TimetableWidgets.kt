@@ -10,6 +10,9 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.util.SizeF
+import android.util.DisplayMetrics
+import android.text.TextPaint
+import kotlin.math.ceil
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -85,8 +88,14 @@ internal fun timetableWidgetViews(
                 if (compact) R.string.no_classes_this_week else R.string.widget_no_class), font)
             return@apply
         }
-        val lineHeight = if (compact) font * 1.2f + 8 else font * 2.5f + 7
-        val rows = ((height - (font * 2.65f + 34)) / lineHeight).toInt().coerceIn(1, 30)
+        val metrics = strings.displayMetrics
+        val titleHeight = widgetTextHeight(metrics, font + 2, false)
+        val dayHeight = widgetTextHeight(metrics, font - 2, false) + 6
+        val rowHeight = widgetTextHeight(metrics, font, false) + 7
+        val detailHeight = widgetTextHeight(metrics, font - 2, false)
+        val availableHeight = height - 21 - titleHeight - dayHeight
+        val policy = widgetRowCapacity(availableHeight, rowHeight, detailHeight,
+            days.maxOf { it.lessons.size }, !compact)
         for (day in days) {
             val column = RemoteViews(app.packageName, R.layout.timetable_widget_day)
             val dayLabel = strings.weekday(day.date.dayOfWeek.value, if (compact) TextStyle.NARROW else TextStyle.SHORT)
@@ -98,8 +107,7 @@ internal fun timetableWidgetViews(
                 column.setColorStateList(R.id.timetable_widget_day_title, "setBackgroundTintList", ColorStateList.valueOf(headerColor))
             }
             column.setOnClickPendingIntent(R.id.timetable_widget_day_title, timetable)
-            val shown = if (day.lessons.size > rows && rows > 1) rows - 1 else rows
-            for (lesson in day.lessons.take(shown)) {
+            for (lesson in day.lessons.take(policy.count)) {
                 val entry = lesson.slot.entry
                 val accent = (entry.personal?.colorArgb ?: entry.automaticAccentArgb()) or (0xFF shl 24)
                 val active = day.date == today && lesson.isInProgressAt(now.toLocalTime())
@@ -112,19 +120,16 @@ internal fun timetableWidgetViews(
                 cell.setTextColor(R.id.timetable_widget_lesson_name, foreground)
                 cell.text(R.id.timetable_widget_lesson_detail, lesson.caption(strings), font - 2)
                 cell.setTextColor(R.id.timetable_widget_lesson_detail, foreground)
-                cell.setViewVisibility(R.id.timetable_widget_lesson_detail, if (compact) View.GONE else View.VISIBLE)
+                cell.setViewVisibility(R.id.timetable_widget_lesson_detail, if (policy.details) View.VISIBLE else View.GONE)
                 cell.setContentDescription(R.id.timetable_widget_card,
                     listOfNotNull(entry.course.name, lesson.caption(strings),
                         strings.getString(R.string.in_class).takeIf { active }).joinToString(" · "))
                 if (timetable != null) cell.setOnClickPendingIntent(R.id.timetable_widget_card, widgetCourse(app, widget, entry.course.id))
                 column.addView(R.id.timetable_widget_lessons, cell)
             }
-            val remaining = day.lessons.size - shown
-            if (day.lessons.isEmpty() || remaining > 0 && rows > 1) {
+            if (day.lessons.isEmpty()) {
                 val cell = RemoteViews(app.packageName, R.layout.timetable_widget_lesson)
-                val label = if (day.lessons.isEmpty()) strings.getString(R.string.widget_no_class)
-                    else strings.getString(R.string.widget_more_classes, remaining)
-                cell.text(R.id.timetable_widget_lesson_name, label, font - 2)
+                cell.text(R.id.timetable_widget_lesson_name, strings.getString(R.string.widget_no_class), font - 2)
                 cell.setTextColor(R.id.timetable_widget_lesson_name, detailColor)
                 cell.setViewVisibility(R.id.timetable_widget_lesson_detail, View.GONE)
                 cell.setOnClickPendingIntent(R.id.timetable_widget_card, timetable)
@@ -134,10 +139,39 @@ internal fun timetableWidgetViews(
         }
     }
 
+    return sizedWidget(options, 170f, ::layout)
+}
+
+internal data class WidgetRows(val count: Int, val details: Boolean)
+
+internal fun widgetRowCapacity(
+    availableHeight: Float, rowHeight: Float, detailHeight: Float, entries: Int, allowDetails: Boolean,
+): WidgetRows {
+    val compact = (availableHeight / rowHeight).toInt().coerceIn(1, 30).coerceAtMost(entries)
+    val detailed = (availableHeight / (rowHeight + detailHeight)).toInt().coerceIn(0, 30).coerceAtMost(entries)
+    return WidgetRows(compact, allowDetails && detailed == compact)
+}
+
+internal fun widgetTextHeight(metrics: DisplayMetrics, fontSp: Float, includePadding: Boolean = true): Float {
+    val paint = TextPaint().apply {
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, fontSp, metrics)
+    }
+    val font = paint.fontMetricsInt
+    val height = if (includePadding) font.bottom - font.top else font.descent - font.ascent
+    return ceil(height / metrics.density)
+}
+
+internal fun sizedWidget(options: Bundle, defaultHeight: Float, layout: (Float) -> RemoteViews): RemoteViews {
     val sizes = options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
-    if (!sizes.isNullOrEmpty()) return RemoteViews(sizes.take(16).associateWith { layout(it.height) })
-    val fallbackHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 } ?: 170
-    return layout(fallbackHeight.toFloat())
+    if (!sizes.isNullOrEmpty()) {
+        val viewsByHeight = mutableMapOf<Float, RemoteViews>()
+        return RemoteViews(sizes.take(16).associateWith { size -> viewsByHeight.getOrPut(size.height) { layout(size.height) } })
+    }
+    val short = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).takeIf { it > 0 }?.toFloat()
+        ?: defaultHeight
+    val tall = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > short }?.toFloat()
+    return if (tall == null) layout(short) else RemoteViews(layout(short), layout(tall))
 }
 
 private fun widgetCourse(app: Context, widget: Int, courseId: Long): PendingIntent =

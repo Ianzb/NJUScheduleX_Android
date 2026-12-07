@@ -1,6 +1,6 @@
 <resources>
-    <string name="webdav_settings_backup">WebDAV settings backup</string>
-    <string name="webdav_help">Backup and restore use the same folder. You can enter an existing subfolder, such as Backups/Timetable.</string>
+    <string name="webdav_settings_backup">WebDAV backup and restore</string>
+    <string name="webdav_help">Back up and restore app settings and timetables in the same directory. You can use an existing subdirectory, such as Backups/Timetable.</string>
     <string name="webdav_folder">HTTPS WebDAV URL</string>
     <string name="webdav_directory">Backup folder (blank for root)</string>
     <string name="webdav_directory_invalid">Enter a folder under the WebDAV URL, such as Backups/Timetable.</string>
@@ -12,15 +12,15 @@
     <string name="webdav_operation_password_not_saved">Operation completed, but the connection could not be saved.</string>
     <string name="webdav_password_unavailable">Could not read the saved password. Enter it again.</string>
     <string name="webdav_upload">Back up</string>
-    <string name="webdav_restore">Restore</string>
-    <string name="webdav_confirm_upload">Upload current settings and replace the previous WebDAV backup?</string>
+    <string name="webdav_restore">Read backup</string>
+    <string name="webdav_confirm_upload">Upload app settings and all timetables? This replaces any existing backup in this directory.</string>
     <string name="webdav_confirm_restore">Replace the current application settings with the WebDAV backup?</string>
     <string name="webdav_address_invalid">Enter an HTTPS WebDAV folder URL without credentials or query parameters.</string>
-    <string name="webdav_saved">Settings backed up to WebDAV.</string>
+    <string name="webdav_saved">App settings and all timetables backed up to WebDAV.</string>
     <string name="webdav_restored">Settings restored from WebDAV.</string>
     <string name="webdav_access_denied">Access denied. Check the username, password and folder permissions.</string>
     <string name="webdav_folder_missing">The WebDAV folder does not exist.</string>
-    <string name="webdav_backup_missing">No settings backup was found in this folder.</string>
+    <string name="webdav_backup_missing">No backup was found in this directory.</string>
     <string name="webdav_failed">The WebDAV operation failed. Check the connection, address and backup format.</string>
     <string name="dnd_access_instructions">Find NJUScheduleX in the system list and allow Do Not Disturb access.</string>
     <string name="collapse_automation_runs">Hide remaining runs</string>

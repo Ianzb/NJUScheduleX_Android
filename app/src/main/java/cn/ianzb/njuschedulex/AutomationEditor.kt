@@ -2,8 +2,16 @@
 package cn.ianzb.njuschedulex
 
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -12,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
@@ -19,6 +29,9 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -77,7 +90,14 @@ internal fun RuleEditor(
     var advanced by rememberSaveable { mutableStateOf(options.weeks.isNotEmpty() || options.periods.isNotEmpty() ||
         options.classStartFrom != null || options.classStartUntil != null || options.ignoreHolidays) }
     var natural by rememberSaveable { mutableStateOf(false) }
-    var sentence by rememberSaveable { mutableStateOf("") }
+    val sentenceField = rememberTextFieldState()
+    val sentence = sentenceField.text.toString()
+    var appliedSentence by rememberSaveable { mutableStateOf("") }
+    var generating by remember { mutableStateOf(false) }
+    var generationStatus by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val model = rememberRuleModelConfig()
+    val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val backdrop = LocalScheduleBackdrop.current
     val choiceIds = listOf(null) + entries.map { it.course.id }
@@ -97,6 +117,103 @@ internal fun RuleEditor(
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = problem }
             finally { saving = false }
+        }
+    }
+
+    val currentCandidate by rememberUpdatedState(candidate)
+    fun applyGenerated(draft: CourseRule) {
+        name = draft.name
+        kind = draft.action
+        courseId = draft.courseId
+        offset = draft.minutesBefore()
+        messageState.edit {
+            replace(0, length, draft.message)
+            selection = TextRange(length)
+        }
+        val generatedOptions = draft.options
+        change(generatedOptions)
+        advanced = advanced || generatedOptions.weeks.isNotEmpty() || generatedOptions.periods.isNotEmpty() ||
+            generatedOptions.classStartFrom != null || generatedOptions.classStartUntil != null || generatedOptions.ignoreHolidays
+        appliedSentence = sentenceField.text.toString()
+        error = ""
+        generationStatus = R.string.rule_sentence_ready
+    }
+
+    fun parseSentence(online: Boolean) {
+        val input = sentenceField.text.toString().trim()
+        if (input.isBlank() || generating || saving) return
+        focus.clearFocus()
+        if (!online) {
+            val draft = draftFromLanguage(input, candidate, entries, strings, table.totalWeeks, fields,
+                periodCount = table.periodTimes().size)
+            if (draft == null) generationStatus = R.string.invalid_rule_sentence else applyGenerated(draft)
+            return
+        }
+        val before = candidate
+        generating = true
+        generationStatus = R.string.processing
+        scope.launch {
+            try {
+                val draft = withContext(Dispatchers.IO) {
+                    val json = RuleModelClient().generate(model, model.loadKey(context), input)
+                    modelRuleDraft(json, before, entries, fields, table.totalWeeks, table.periodTimes().size, strings)
+                }
+                if (sentenceField.text.toString().trim() == input && currentCandidate == before) applyGenerated(draft)
+                else generationStatus = R.string.rule_model_draft_changed
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                generationStatus = modelErrorMessage(failure)
+            } finally {
+                generating = false
+            }
+        }
+    }
+
+    LaunchedEffect(sentence) {
+        if (sentence.isNotBlank() && !generating) generationStatus = 0
+    }
+    ExpandablePreference(strings.getString(R.string.rule_from_sentence), natural, {
+        if (natural) focus.clearFocus()
+        natural = !natural
+    }, modifier = Modifier.padding(horizontal = SchedulePageMargin).padding(bottom = ControlSpacing)) {
+        FormFields {
+            TextField(state = sentenceField, label = strings.getString(R.string.write_rule_sentence),
+                modifier = Modifier.fillMaxWidth(), enabled = !generating && !saving,
+                lineLimits = TextFieldLineLimits.MultiLine(2, 5),
+                inputTransformation = InputTransformation.maxLengthTrim(MaxRuleSentence))
+            val statusModifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }
+            val hint = when (generationStatus) {
+                0 -> R.string.example_rule_sentence
+                R.string.processing, R.string.rule_sentence_ready -> generationStatus
+                else -> null
+            }
+            if (hint != null) {
+                Text(strings.getString(hint), statusModifier,
+                    color = if (hint == R.string.rule_sentence_ready) MiuixTheme.colorScheme.primary
+                        else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body2)
+            } else {
+                FieldError(strings.getString(generationStatus), statusModifier)
+            }
+            val canParse = sentence.isNotBlank() && !generating && !saving
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ControlSpacing)) {
+                TextButton(strings.getString(R.string.apply_rule_sentence), onClick = { parseSentence(false) },
+                    modifier = Modifier.weight(1f), enabled = canParse, minWidth = 0.dp,
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 12.dp), colors = if (model.enabled) ButtonDefaults.textButtonColors() else ButtonDefaults.textButtonColorsPrimary())
+                if (model.enabled) {
+                    TextButton(strings.getString(R.string.rule_model_generate), onClick = { parseSentence(true) },
+                        modifier = Modifier.weight(1f), enabled = canParse, minWidth = 0.dp,
+                        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                        colors = ButtonDefaults.textButtonColorsPrimary())
+                }
+            }
+            if (model.enabled) {
+                val host = remember(model.address) { runCatching { ruleModelEndpoint(model.address).host }.getOrNull() }
+                if (host != null) Text(strings.getString(R.string.rule_model_send_summary, host),
+                    Modifier.padding(horizontal = 4.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body2)
+            }
         }
     }
 
@@ -260,34 +377,15 @@ internal fun RuleEditor(
         RuleSimulation(RuleSnapshot(table, entries, listOf(candidate), scheduleChanges, study, islandPresets))
         SwitchPreference(title = strings.getString(R.string.enable_rule), checked = enabled, onCheckedChange = { enabled = it })
     }
-    ExpandablePreference(strings.getString(R.string.rule_from_sentence), natural, { natural = !natural },
-        modifier = Modifier.padding(horizontal = SchedulePageMargin)) {
-        FormFields { Input(strings.getString(R.string.example_rule_sentence), sentence) { sentence = it } }
-        ActionPreference(strings.getString(R.string.apply_rule_sentence), ScheduleIcons.Ok, enabled = sentence.isNotBlank()) {
-            val draft = draftFromLanguage(sentence, initial, entries, strings)
-            if (draft == null) error = strings.getString(R.string.invalid_rule_sentence)
-            else {
-                kind = draft.action
-                courseId = draft.courseId
-                offset = draft.minutesBefore()
-                messageState.edit {
-                    replace(0, length, draft.message)
-                    selection = TextRange(length)
-                }
-                encoded = draft.automation
-                error = ""
-            }
-        }
-    }
-
     val dirty = name != initial.name || courseId != initial.courseId || kind.name != initial.kind ||
         offset != initialOffset || message != initial.message || enabled != initial.enabled || encoded != initial.automation
-    RegisterEditorActions(dirty = dirty || sentence.isNotBlank(), busy = saving,
+    val hasUnappliedSentence = sentence.isNotBlank() && sentence != appliedSentence
+    RegisterEditorActions(dirty = dirty || hasUnappliedSentence, busy = saving || generating,
         canSave = dirty || (original != null && original.kind != initial.kind) || (original == null && preset != RulePreset.Custom)) {
         if (!candidate.isValid()) error = strings.getString(R.string.invalid_rule_time)
         else commit(strings.getString(R.string.save_rule_failed)) { onSave(candidate) }
     }
-    if (original != null) PageAction(strings.getString(R.string.delete_rule), ScheduleIcons.Delete, enabled = !saving) { confirming = true }
+    if (original != null) PageAction(strings.getString(R.string.delete_rule), ScheduleIcons.Delete, enabled = !saving && !generating) { confirming = true }
     if (original != null) ConfirmDialog(confirming, strings.getString(R.string.delete_rule_title), strings.getString(R.string.delete_rule_summary), { confirming = false }) {
         confirming = false
         commit(strings.getString(R.string.delete_rule_failed)) { onDelete(original) }

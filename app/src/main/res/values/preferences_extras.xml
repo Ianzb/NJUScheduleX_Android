@@ -1,6 +1,6 @@
 <resources>
-    <string name="webdav_settings_backup">WebDAV 配置备份</string>
-    <string name="webdav_help">备份和恢复使用同一目录。可填写已有的子目录，例如「备份/课表」。</string>
+    <string name="webdav_settings_backup">WebDAV 备份与恢复</string>
+    <string name="webdav_help">在同一目录备份和恢复应用设置及全部课表。可填写已有子目录，例如「备份/课表」。</string>
     <string name="webdav_folder">HTTPS WebDAV 地址</string>
     <string name="webdav_directory">备份目录（留空使用根目录）</string>
     <string name="webdav_directory_invalid">请输入 WebDAV 地址下的子目录，例如 备份/课表。</string>
@@ -12,15 +12,15 @@
     <string name="webdav_operation_password_not_saved">操作已完成，但连接未能保存到本机。</string>
     <string name="webdav_password_unavailable">无法读取已保存的密码，请重新输入。</string>
     <string name="webdav_upload">备份</string>
-    <string name="webdav_restore">恢复</string>
-    <string name="webdav_confirm_upload">上传当前应用配置并覆盖服务器上的上一份备份？</string>
+    <string name="webdav_restore">读取备份</string>
+    <string name="webdav_confirm_upload">上传应用设置和全部课表？如果此目录已有备份，上传将覆盖它。</string>
     <string name="webdav_confirm_restore">用 WebDAV 备份替换当前应用配置？</string>
     <string name="webdav_address_invalid">请输入不带账号或查询参数的 HTTPS WebDAV 目录地址。</string>
-    <string name="webdav_saved">已将应用配置备份到 WebDAV。</string>
+    <string name="webdav_saved">已备份应用设置和全部课表到 WebDAV。</string>
     <string name="webdav_restored">已从 WebDAV 恢复应用配置。</string>
     <string name="webdav_access_denied">访问被拒绝，请检查账号、密码和目录权限。</string>
     <string name="webdav_folder_missing">服务器上没有这个目录。</string>
-    <string name="webdav_backup_missing">此目录中没有找到应用配置备份。</string>
+    <string name="webdav_backup_missing">此目录中没有找到备份。</string>
     <string name="webdav_failed">WebDAV 操作失败，请检查网络、目录地址和备份格式。</string>
     <string name="dnd_access_instructions">请在系统列表中找到 NJUScheduleX，打开免打扰访问权限。</string>
     <string name="collapse_automation_runs">收起其余执行安排</string>

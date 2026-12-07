@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.*
+import android.net.Uri
 import android.view.View
 import android.util.TypedValue
 import java.time.format.DateTimeFormatter
@@ -45,12 +46,6 @@ internal object StudyWidgets {
     private val today = Type(R.string.widget_today, "today", TodayWidgetProvider::class.java)
     private val tasks = Type(R.string.widget_tasks, "tasks", TasksWidgetProvider::class.java)
     private val exam = Type(R.string.widget_exam, "exams", ExamWidgetProvider::class.java)
-    private data class RowViews(val row: Int, val title: Int, val badge: Int, val detail: Int, val accent: Int)
-    private val rows = listOf(
-        RowViews(R.id.widget_row_one, R.id.widget_one, R.id.widget_badge_one, R.id.widget_detail_one, R.id.widget_accent_one),
-        RowViews(R.id.widget_row_two, R.id.widget_two, R.id.widget_badge_two, R.id.widget_detail_two, R.id.widget_accent_two),
-        RowViews(R.id.widget_row_three, R.id.widget_three, R.id.widget_badge_three, R.id.widget_detail_three, R.id.widget_accent_three),
-    )
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
     private val dueFormat = DateTimeFormatter.ofPattern("MM/dd HH:mm")
     private val mutex = Mutex()
@@ -97,7 +92,7 @@ internal object StudyWidgets {
         for ((type, ids) in widgets) {
             if (ids.isEmpty()) continue
             val entries = when (type) {
-                today -> lessons.take(3).map { lesson ->
+                today -> lessons.map { lesson ->
                     val ongoing = lesson.isInProgressAt(now.toLocalTime())
                     val course = lesson.slot.entry
                     Line(course.course.name, "today",
@@ -106,7 +101,7 @@ internal object StudyWidgets {
                             lesson.slot.meeting.place.takeIf(String::isNotBlank)).joinToString(" · "),
                         accentArgb = course.personal?.colorArgb ?: course.automaticAccentArgb())
                 }
-                tasks -> items.take(3).map {
+                tasks -> items.map {
                     val due = it.due?.dateTimeOrNull()
                     val badge = when {
                         due == null -> strings.getString(R.string.task)
@@ -128,45 +123,48 @@ internal object StudyWidgets {
                 else -> strings.getString(R.string.no_upcoming_exams)
             }
             for (id in ids) {
-                val views = RemoteViews(app.packageName, R.layout.study_widget)
-                val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-                val compact = height in 1..110
-                val rowCount = when {
-                    compact -> 1
-                    height <= 0 -> 3
-                    else -> ((height - 27f - font) / (font * 2.45f + 11f)).toInt().coerceIn(1, 3)
-                }
-                val shown = entries.ifEmpty { listOf(Line(empty, if (type == today) COURSE_LIST else type.action)) }.take(rowCount)
-                views.setTextViewText(R.id.widget_title, strings.getString(type.titleRes))
-                views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, font + 2)
-                val header = when (type) {
-                    today -> now.format(DateTimeFormatter.ofPattern("MM/dd"))
-                    tasks -> strings.getString(R.string.task_count, items.size)
-                    else -> ""
-                }
-                views.setTextViewText(R.id.widget_header_details, header)
-                views.setTextViewTextSize(R.id.widget_header_details, TypedValue.COMPLEX_UNIT_SP, font - 2)
-                views.setOnClickPendingIntent(R.id.widget_title, open(app, id, 0, Line("", type.action)))
-                if (type == today) {
-                    views.setOnClickPendingIntent(R.id.widget_background, open(app, id, 4, Line("", COURSE_LIST)))
-                }
-                for ((index, row) in rows.withIndex()) {
-                    val line = shown.getOrNull(index)
-                    views.setViewVisibility(row.row, if (line == null) View.GONE else View.VISIBLE)
-                    if (line != null) {
-                        views.setTextViewText(row.title, line.title)
-                        views.setTextViewText(row.badge, line.badge)
-                        views.setTextViewText(row.detail, line.detail)
-                        views.setViewVisibility(row.badge, if (line.badge.isBlank()) View.GONE else View.VISIBLE)
-                        views.setViewVisibility(row.detail, if (line.detail.isBlank() || compact) View.GONE else View.VISIBLE)
-                        views.setViewVisibility(row.accent, if (line.accentArgb == null) View.GONE else View.VISIBLE)
-                        line.accentArgb?.let { views.setInt(row.accent, "setBackgroundColor", it) }
-                        views.setTextViewTextSize(row.title, TypedValue.COMPLEX_UNIT_SP, font)
-                        views.setTextViewTextSize(row.badge, TypedValue.COMPLEX_UNIT_SP, font - 2)
-                        views.setTextViewTextSize(row.detail, TypedValue.COMPLEX_UNIT_SP, font - 2)
-                        val destination = open(app, id, index + 1, line)
-                        views.setOnClickPendingIntent(row.row, destination)
-                        views.setOnClickPendingIntent(row.title, destination)
+                val options = manager.getAppWidgetOptions(id)
+                val metrics = strings.displayMetrics
+                val titleHeight = widgetTextHeight(metrics, font + 2)
+                val rowHeight = widgetTextHeight(metrics, font)
+                val detailHeight = widgetTextHeight(metrics, font - 2)
+                val lines = entries.ifEmpty { listOf(Line(empty, if (type == today) COURSE_LIST else type.action)) }
+                val views = sizedWidget(options, 140f) { height ->
+                    RemoteViews(app.packageName, R.layout.study_widget).apply {
+                        setTextViewText(R.id.widget_title, strings.getString(type.titleRes))
+                        setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, font + 2)
+                        val header = when (type) {
+                            today -> now.format(DateTimeFormatter.ofPattern("MM/dd"))
+                            tasks -> strings.getString(R.string.task_count, items.size)
+                            else -> ""
+                        }
+                        setTextViewText(R.id.widget_header_details, header)
+                        setTextViewTextSize(R.id.widget_header_details, TypedValue.COMPLEX_UNIT_SP, font - 2)
+                        setOnClickPendingIntent(R.id.widget_title, open(app, id, 0, Line("", type.action)))
+                        if (type == today) {
+                            setOnClickPendingIntent(R.id.widget_background, open(app, id, -1, Line("", COURSE_LIST)))
+                        }
+                        removeAllViews(R.id.widget_rows)
+                        val policy = widgetRowCapacity(height - 20 - titleHeight, rowHeight + 10, detailHeight,
+                            lines.size, lines.any { it.detail.isNotBlank() })
+                        lines.take(policy.count).forEachIndexed { index, line ->
+                            val row = RemoteViews(app.packageName, R.layout.study_widget_line)
+                            row.setTextViewText(R.id.widget_line_title, line.title)
+                            row.setTextViewText(R.id.widget_badge, line.badge)
+                            row.setTextViewText(R.id.widget_detail, line.detail)
+                            row.setViewVisibility(R.id.widget_badge, if (line.badge.isBlank()) View.GONE else View.VISIBLE)
+                            row.setViewVisibility(R.id.widget_detail,
+                                if (line.detail.isBlank() || !policy.details) View.GONE else View.VISIBLE)
+                            row.setViewVisibility(R.id.widget_accent, if (line.accentArgb == null) View.GONE else View.VISIBLE)
+                            line.accentArgb?.let { row.setInt(R.id.widget_accent, "setBackgroundColor", it) }
+                            row.setTextViewTextSize(R.id.widget_line_title, TypedValue.COMPLEX_UNIT_SP, font)
+                            row.setTextViewTextSize(R.id.widget_badge, TypedValue.COMPLEX_UNIT_SP, font - 2)
+                            row.setTextViewTextSize(R.id.widget_detail, TypedValue.COMPLEX_UNIT_SP, font - 2)
+                            val destination = open(app, id, index + 1, line)
+                            row.setOnClickPendingIntent(R.id.widget_row, destination)
+                            row.setOnClickPendingIntent(R.id.widget_line_title, destination)
+                            addView(R.id.widget_rows, row)
+                        }
                     }
                 }
                 manager.updateAppWidget(id, views)
@@ -182,8 +180,10 @@ internal object StudyWidgets {
     }
 
     private fun open(app: Context, widget: Int, row: Int, line: Line, timetableDate: Long? = null): PendingIntent =
-        PendingIntent.getActivity(app, widget * 8 + row, Intent(app, MainActivity::class.java)
-            .setAction("study." + line.action).putExtra("studyId", line.id)
+        PendingIntent.getActivity(app, widget, Intent(app, MainActivity::class.java)
+            .setAction("study." + line.action)
+            .setData(Uri.Builder().scheme("njuschedulex").authority("study-widget").appendPath(row.toString()).build())
+            .putExtra("studyId", line.id)
             .apply { timetableDate?.let { putExtra(TIMETABLE_DATE, it) } }
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

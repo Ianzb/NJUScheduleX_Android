@@ -12,6 +12,13 @@ class TimetableWidgetTest {
     private val course = CourseEntry(Course(id = 1, tableId = 1, name = "课程"),
         listOf(Meeting(id = 1, courseId = 1, day = 1, start = 1, end = 1, weeks = "1,2", place = "教室")), null)
 
+    @Test fun roomForCoursesGrowsWithWidgetHeightAndKeepsDetailsWhenTheyFit() {
+        assertEquals(WidgetRows(2, false), widgetRowCapacity(55f, 24f, 14f, 6, true))
+        assertEquals(WidgetRows(5, false), widgetRowCapacity(125f, 24f, 14f, 6, true))
+        assertEquals(WidgetRows(6, true), widgetRowCapacity(240f, 24f, 14f, 6, true))
+        assertEquals(WidgetRows(0, true), widgetRowCapacity(240f, 24f, 14f, 0, true))
+    }
+
     @Test fun twoDaysCrossesIntoTheNextTeachingWeek() {
         val sunday = monday.plusDays(6)
         val snapshot = RuleSnapshot(table, listOf(course), emptyList(), emptyList())

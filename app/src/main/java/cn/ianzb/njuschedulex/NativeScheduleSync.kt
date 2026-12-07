@@ -324,6 +324,12 @@ internal object SchoolSync {
         restoreSchedule(context)
     }
 
+    fun restoreOptions(context: Context, enabled: Map<Long, Boolean>) {
+        if (enabled.isEmpty()) return
+        prefs(context).edit { enabled.forEach { (id, value) -> putBoolean("enabled:$id", value) } }
+        restoreSchedule(context)
+    }
+
     fun restoreSchedule(context: Context) {
         val jobs = context.getSystemService(JobScheduler::class.java)
         if (prefs(context).all.any { (key, entry) -> key.startsWith("enabled:") && entry == true }) {

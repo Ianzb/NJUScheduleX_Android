@@ -100,6 +100,14 @@ class BackupCodecTest {
         assertEquals(ClassAlarmMode.InApp, BackupCodec.decode(legacy.toString()).options.classAlarmMode)
     }
 
+    @Test fun portableSettingsAndSyncFlagsRoundTrip() {
+        val preferences = BackupPreferences(BackupBackground("AQID", 45, 8, 60, 55),
+            "Student", "BAUG", AdvancedBackend.Shizuku, true, false,
+            "https://example.com/dav", "Backups", "student")
+        val file = example.copy(preferences = preferences, tables = example.tables.map { it.copy(autoSync = true) })
+        assertEquals(file, BackupCodec.decode(BackupCodec.encode(file)))
+    }
+
     @Test fun settingsOnlyBackupCanBeRestored() {
         val file = BackupFile(options, emptyList(), null)
         assertEquals(file, BackupCodec.decode(BackupCodec.encode(file)))
@@ -108,7 +116,7 @@ class BackupCodecTest {
     @Test fun rejectsIncompatibleVersionAndInvalidScheduleBeforeRestore() {
         val valid = BackupCodec.encode(example)
         assertThrows(IllegalArgumentException::class.java) {
-            BackupCodec.decode(valid.replace("\"version\": 3", "\"version\": 4"))
+            BackupCodec.decode(valid.replace("\"version\": 4", "\"version\": 5"))
         }
         assertThrows(IllegalArgumentException::class.java) {
             BackupCodec.decode(valid.replace("2026-09-07", "2026-09-08"))

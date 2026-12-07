@@ -27,17 +27,17 @@
     <string name="allow_notifications_summary">Receive alarms and course reminders in system notifications.</string>
     <string name="any">Any</string>
     <string name="app_version">Version %1$s</string>
-    <string name="apply_rule_sentence">Fill in rule</string>
+    <string name="apply_rule_sentence">Parse with grammar</string>
     <string name="at_class_end">At class end</string>
     <string name="at_class_start">At class start</string>
     <string name="back">Back</string>
     <string name="backup_contents">Backup contents</string>
-    <string name="backup_contents_summary">Backups include class times, locations, and personal notes. School sign-ins and passwords are excluded.</string>
+    <string name="backup_contents_summary">Includes app settings, all timetables, course details, exams, tasks and automation rules. Passwords and sign-in sessions stay on this device.</string>
     <string name="backup_counts">Timetables: %1$d · Courses: %2$d</string>
-    <string name="backup_duplicates">Matching timetables are skipped. Timetables with the same name and different contents are saved as copies.</string>
+    <string name="backup_duplicates">Identical timetables are skipped. Timetables with the same name and different contents are restored as copies.</string>
     <string name="backup_exported">Exported timetables: %1$d. App settings included.</string>
     <string name="backup_read_error">Could not read this backup. Check its file format and version.</string>
-    <string name="backup_restore_error">Restore failed. Your existing timetables were kept.</string>
+    <string name="backup_restore_error">Restore failed. Check the backup and try again.</string>
     <string name="backup_restored">Timetables restored: %1$d · Matching timetables skipped: %2$d</string>
     <string name="backup_save_copy">Timetables with the same name and different contents are saved as copies.</string>
     <string name="backup_write_error">Could not write the backup. Select a different location and try again.</string>
@@ -113,8 +113,10 @@
     <string name="date">Date</string>
     <string name="date_schedule">Schedule for this date</string>
     <string name="delete_course">Delete course</string>
-    <string name="delete_course_summary">This also deletes its class sessions and personal details.</string>
-    <string name="delete_course_title">Delete course?</string>
+    <string name="delete_course_summary">Class sessions, extra fields, and rules specific to this course will be deleted. Exams and tasks will be kept and unlinked.</string>
+    <string name="delete_course_failed">Could not delete the course. Try again.</string>
+    <string name="courses_outside_week">Other courses without sessions this week</string>
+    <string name="delete_course_title">Delete %1$s?</string>
     <string name="delete_exam">Delete exam</string>
     <string name="delete_record_summary">This permanently removes the record.</string>
     <string name="delete_rule">Delete rule</string>
@@ -155,7 +157,7 @@
     <string name="exam_information">Exam information</string>
     <string name="exam_location">Exam location</string>
     <string name="exam_time">Exam time</string>
-    <string name="example_rule_sentence">Example: Set an alarm 45 minutes before my first morning class</string>
+    <string name="example_rule_sentence">Example: On Tuesdays and Thursdays, set an alarm 30 minutes before my first class.</string>
     <string name="export_backup">Export backup</string>
     <string name="export_backup_summary">Save timetables, course details, and app settings as JSON.</string>
     <string name="field_name">Field name</string>
@@ -189,7 +191,7 @@
     <string name="instructor">Instructor</string>
     <string name="invalid_due_time">Select a valid due date and time.</string>
     <string name="invalid_reminder_minutes">Enter 0–10,080 minutes.</string>
-    <string name="invalid_rule_sentence">Describe an alarm, reminder, or live notification.</string>
+    <string name="invalid_rule_sentence">Describe one alarm, notification, or quiet mode action and when it should run.</string>
     <string name="invalid_rule_time">Check the action timing. The offset can be up to 24 hours.</string>
     <string name="item_name">Item name</string>
     <string name="enter_items">Enter items one at a time</string>
@@ -329,7 +331,7 @@
     <string name="rule_actions">Actions</string>
     <string name="rule_drag_accessibility">Drag to reorder %1$s</string>
     <string name="rule_enabled_accessibility">Enable %1$s</string>
-    <string name="rule_from_sentence">Create a rule from a sentence</string>
+    <string name="rule_from_sentence">Smart rule generation</string>
     <string name="rule_name">Rule name</string>
     <string name="rule_paused">This rule is paused.</string>
     <string name="rule_trigger">When to run</string>
@@ -623,4 +625,6 @@
     <string name="course_information_items">Information items</string>
     <string name="linked_tasks">Linked tasks</string>
     <string name="edit_items">Edit items</string>
+    <string name="backup_sync_confirm">Restoring timetables applies their saved auto-sync options and may replace options for the same timetable on this device.</string>
+    <string name="backup_active_timetable">The timetable selected in the backup will become active.</string>
 </resources>

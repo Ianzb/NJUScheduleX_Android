@@ -145,10 +145,14 @@ internal fun CourseListPage(
     val unscheduled = remember(entries) { entries.filter { it.meetings.isEmpty() } }
     val periods = remember(table.periods) { table.periodTimes() }
     val active = remember(slots, monday, periods, now) { activeWeekSlots(slots, monday, periods, now) }
+    val otherCourses = remember(entries, slots) {
+        val listedIds = slots.mapTo(mutableSetOf()) { it.entry.course.id }
+        entries.filter { it.meetings.isNotEmpty() && it.course.id !in listedIds }
+    }
     val insets = LocalSchedulePagePadding.current
     SlotList(slots, unscheduled, monday, active, open,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = insets.calculateTopPadding() + 8.dp,
-            bottom = insets.calculateBottomPadding() + 12.dp), week = week)
+            bottom = insets.calculateBottomPadding() + 12.dp), week = week, otherCourses = otherCourses)
 }
 
 @Composable
@@ -156,6 +160,7 @@ private fun SlotList(
     slots: List<CourseSlot>, unscheduled: List<CourseEntry>, monday: LocalDate, active: Set<CourseSlot>, open: (Long) -> Unit,
     contentPadding: PaddingValues = PaddingValues(bottom = 12.dp), week: Int? = null,
     modifier: Modifier = Modifier, state: LazyListState = rememberLazyListState(),
+    otherCourses: List<CourseEntry> = emptyList(),
 ) {
     val strings = LocalResources.current
     LazyColumn(modifier = modifier.fillMaxSize(), state = state, contentPadding = contentPadding,
@@ -177,6 +182,14 @@ private fun SlotList(
                 free.forEach { SlotRow(it, open) }
                 unscheduled.forEach { entry ->
                     ArrowPreference(title = entry.course.name, startAction = { CourseColorDot(entry.courseAccent()) }, onClick = { open(entry.course.id) })
+                }
+            }
+        }
+        if (otherCourses.isNotEmpty()) item {
+            SlotListGroup(strings.getString(R.string.courses_outside_week)) {
+                otherCourses.forEach { entry ->
+                    ArrowPreference(title = entry.course.name, summary = entry.course.teacher.takeIf(String::isNotBlank),
+                        startAction = { CourseColorDot(entry.courseAccent()) }, onClick = { open(entry.course.id) })
                 }
             }
         }
@@ -457,6 +470,7 @@ internal fun CourseDetail(
     openExam: (Long) -> Unit,
     onColorChange: (Int?) -> Unit,
     openChange: (Meeting) -> Unit,
+    deleting: Boolean,
     delete: () -> Unit,
 ) = PageList {
     val strings = LocalResources.current
@@ -543,6 +557,18 @@ internal fun CourseDetail(
         }
         ArrowPreference(title = strings.getString(R.string.add_exam), onClick = { openExam(0) })
     }
-    PageAction(strings.getString(R.string.delete_course), ScheduleIcons.Delete) { confirming = true }
-    ConfirmDialog(confirming, strings.getString(R.string.delete_course_title), strings.getString(R.string.delete_course_summary), { confirming = false }, confirm = delete)
+    Card(Modifier.fillMaxWidth().padding(horizontal = SchedulePageMargin).padding(bottom = SchedulePageMargin),
+        colors = backgroundCardColors()) {
+        BasicComponent(title = strings.getString(R.string.delete_course),
+            titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
+            startAction = {
+                Icon(ScheduleIcons.Delete, contentDescription = null, modifier = Modifier.size(24.dp),
+                    tint = MiuixTheme.colorScheme.error)
+            }, enabled = !deleting, onClick = { confirming = true })
+    }
+    ConfirmDialog(confirming, strings.getString(R.string.delete_course_title, course.name),
+        strings.getString(R.string.delete_course_summary), close = { confirming = false },
+        confirmLabel = strings.getString(R.string.delete_course),
+        confirmRole = top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Destructive,
+        confirm = delete)
 }
