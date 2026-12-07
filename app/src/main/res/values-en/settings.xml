@@ -1,4 +1,5 @@
 <resources>
+    <string name="settings_timetable_options">Timetable settings</string>
     <string name="tab_schedule">Timetable</string>
     <string name="tab_rules">Rules</string>
     <string name="tab_settings">Settings</string>

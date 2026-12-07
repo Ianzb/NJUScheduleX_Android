@@ -96,6 +96,15 @@ internal fun SettingsPage(
             }
         }
         if (section == SettingsSection.General) settingsGroup(R.string.settings_interface,
+            SettingsRow(R.string.startup_label) {
+                val pages = listOf(
+                    3 to R.string.startup_today, 0 to R.string.tab_schedule, 2 to R.string.tab_rules,
+                    4 to R.string.tab_settings, 1 to R.string.startup_list,
+                )
+                SettingsDropdown(R.string.startup_label, pages.map { it.second },
+                    pages.indexOfFirst { it.first == options.startup }.coerceAtLeast(0),
+                ) { onOptions(options.copy(startup = pages[it].first)) }
+            },
             SettingsRow(R.string.theme_mode) {
                 SettingsDropdown(
                     R.string.theme_mode,
@@ -140,18 +149,12 @@ internal fun SettingsPage(
             },
         )
         if (section == SettingsSection.Timetable) settingsGroup(R.string.settings_timetable,
-            SettingsRow(R.string.startup_label) {
-                val pages = listOf(
-                    3 to R.string.startup_today, 0 to R.string.tab_schedule, 2 to R.string.tab_rules,
-                    4 to R.string.tab_settings, 1 to R.string.startup_list,
-                )
-                SettingsDropdown(R.string.startup_label, pages.map { it.second },
-                    pages.indexOfFirst { it.first == options.startup }.coerceAtLeast(0),
-                ) { onOptions(options.copy(startup = pages[it].first)) }
-            },
             SettingsRow(R.string.pick_table) {
                 ArrowPreference(title = stringResource(R.string.pick_table), summary = table?.displayName(androidx.compose.ui.platform.LocalResources.current),
                     onClick = onTablePicker)
+            },
+            SettingsRow(R.string.import_table) {
+                ArrowPreference(title = stringResource(R.string.import_table), onClick = onImport)
             },
             SettingsRow(R.string.rename_timetable) {
                 ArrowPreference(title = stringResource(R.string.rename_timetable),
@@ -162,6 +165,8 @@ internal fun SettingsPage(
                     titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
                     onClick = { onDeleteTable(table) })
             } else null,
+        )
+        if (section == SettingsSection.Timetable) settingsGroup(R.string.settings_timetable_options,
             SettingsRow(R.string.term_periods) {
                 ArrowPreference(title = stringResource(R.string.term_periods), enabled = table != null, onClick = onTermSettings)
             },
@@ -175,17 +180,14 @@ internal fun SettingsPage(
                     summary = stringResource(R.string.course_field_settings_summary),
                     enabled = table != null, onClick = onCourseFields)
             },
+        )
+        if (section == SettingsSection.Timetable) settingsGroup(R.string.calendar_export_group,
             SettingsRow(R.string.holidays_and_makeup) {
                 ArrowPreference(title = stringResource(R.string.holidays_and_makeup),
                     summary = stringResource(R.string.holidays_and_makeup_summary),
                     enabled = table != null, onClick = onCalendar)
             },
-            SettingsRow(R.string.import_table) {
-                ArrowPreference(title = stringResource(R.string.import_table), onClick = onImport)
-            },
-        )
-        if (section == SettingsSection.Timetable && table != null) settingsGroup(R.string.calendar_export_group,
-            SettingsRow(R.string.calendar_export) { calendarExport() },
+            if (table != null) SettingsRow(R.string.calendar_export) { calendarExport() } else null,
         )
         if (section == SettingsSection.Timetable && table?.source?.isNotBlank() == true) {
             settingsGroup(R.string.school_sync_group,
