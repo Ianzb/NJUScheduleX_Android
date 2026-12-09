@@ -59,7 +59,8 @@ class WebDavSettingsClientTest {
             val preferences = BackupPreferences(BackupBackground(null, 45, 8, 60, 55),
                 "", null, AdvancedBackend.None, false, false,
                 "https://example.com/dav", "Backups/Timetable", "user",
-                ruleModel = RuleModelConfig("https://provider.example/v1", "my-model", true))
+                ruleModel = RuleModelConfig("https://api.deepseek.com/anthropic", "deepseek-flash", true,
+                    RuleApiFormat.Anthropic, RuleThinking.On, RuleEffort.High))
             val generated = requireNotNull(draftFromLanguage("Set an alarm every weekday at 7:30 a.m.",
                 RulePreset.Custom.newRule(0), emptyList()))
             val archive = BackupFile(settings, listOf(BackupTable(table, listOf(course),
@@ -69,7 +70,7 @@ class WebDavSettingsClientTest {
             assertEquals(archive, client(target.path).restore())
             val wireArchive = org.json.JSONObject(content.get().decodeToString())
             val modelKeys = wireArchive.getJSONObject("preferences").getJSONObject("ruleModel").keys().asSequence().toSet()
-            assertEquals(setOf("address", "model", "enabled"), modelKeys)
+            assertEquals(setOf("address", "model", "enabled", "format", "thinking", "effort"), modelKeys)
 
             val legacy = org.json.JSONObject(BackupCodec.encode(BackupFile(settings, emptyList(), null)))
                 .put("version", 3)

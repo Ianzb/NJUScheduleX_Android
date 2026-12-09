@@ -23,4 +23,25 @@
     <string name="rule_model_key_help">The key is encrypted on this device. To remove it, clear the field and save.</string>
     <string name="rule_model_credentials">Credentials</string>
     <string name="rule_model_key_unavailable">The saved API key could not be read. Enter it again.</string>
+    <string name="rule_provider">Provider</string>
+    <string name="rule_provider_deepseek">DeepSeek (recommended)</string>
+    <string name="rule_provider_openai">OpenAI</string>
+    <string name="rule_provider_anthropic">Anthropic</string>
+    <string name="rule_provider_custom">Custom</string>
+    <string name="rule_api_format">API format</string>
+    <string name="rule_api_openai">OpenAI compatible</string>
+    <string name="rule_api_anthropic">Anthropic compatible</string>
+    <string name="rule_model_name_default">Model (defaults to deepseek-flash)</string>
+    <string name="rule_models_choose">Fetch and select a model</string>
+    <string name="rule_models_empty">No models were returned. Enter a model manually.</string>
+    <string name="rule_models_unavailable">This endpoint does not list models. Enter a model manually.</string>
+    <string name="rule_thinking">Thinking</string>
+    <string name="rule_thinking_mode">Thinking mode</string>
+    <string name="rule_thinking_effort">Thinking effort</string>
+    <string name="rule_option_default">Server default</string>
+    <string name="rule_thinking_off">Off</string>
+    <string name="rule_thinking_on">On</string>
+    <string name="rule_effort_low">Low</string>
+    <string name="rule_effort_high">High</string>
+    <string name="rule_effort_max">Maximum</string>
 </resources>

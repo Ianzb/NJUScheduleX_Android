@@ -23,4 +23,25 @@
     <string name="rule_model_key_help">密钥加密保存在本机。清空后保存即可移除密钥。</string>
     <string name="rule_model_credentials">密钥</string>
     <string name="rule_model_key_unavailable">无法读取已保存的密钥，请重新输入。</string>
+    <string name="rule_provider">服务商</string>
+    <string name="rule_provider_deepseek">DeepSeek（推荐）</string>
+    <string name="rule_provider_openai">OpenAI</string>
+    <string name="rule_provider_anthropic">Anthropic</string>
+    <string name="rule_provider_custom">自定义</string>
+    <string name="rule_api_format">接口格式</string>
+    <string name="rule_api_openai">OpenAI 兼容</string>
+    <string name="rule_api_anthropic">Anthropic 兼容</string>
+    <string name="rule_model_name_default">模型（留空使用 deepseek-flash）</string>
+    <string name="rule_models_choose">获取并选择模型</string>
+    <string name="rule_models_empty">服务商未返回模型，请手动填写。</string>
+    <string name="rule_models_unavailable">此接口不提供模型列表，请手动填写。</string>
+    <string name="rule_thinking">思考</string>
+    <string name="rule_thinking_mode">思考模式</string>
+    <string name="rule_thinking_effort">思考强度</string>
+    <string name="rule_option_default">服务端默认</string>
+    <string name="rule_thinking_off">关闭</string>
+    <string name="rule_thinking_on">开启</string>
+    <string name="rule_effort_low">低</string>
+    <string name="rule_effort_high">高</string>
+    <string name="rule_effort_max">最高</string>
 </resources>

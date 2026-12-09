@@ -16,42 +16,88 @@ private const val DefaultModelEndpoint = "https://api.deepseek.com"
 private const val DefaultRuleModel = "deepseek-flash"
 private val modelSecret = LocalSecret("rule_model_api_key")
 
+internal enum class RuleApiFormat(val label: Int) {
+    OpenAi(R.string.rule_api_openai), Anthropic(R.string.rule_api_anthropic),
+}
+
+internal enum class RuleProvider(val label: Int, val host: String?) {
+    DeepSeek(R.string.rule_provider_deepseek, "api.deepseek.com"),
+    OpenAi(R.string.rule_provider_openai, "api.openai.com"),
+    Anthropic(R.string.rule_provider_anthropic, "api.anthropic.com"),
+    Custom(R.string.rule_provider_custom, null);
+
+    fun address(format: RuleApiFormat): String = when (this) {
+        DeepSeek -> if (format == RuleApiFormat.Anthropic) "$DefaultModelEndpoint/anthropic" else DefaultModelEndpoint
+        OpenAi, Anthropic -> "https://$host/v1"
+        Custom -> ""
+    }
+
+    companion object {
+        fun forAddress(address: String): RuleProvider {
+            val host = runCatching { URI(address.trim()).host }.getOrNull()
+            return entries.firstOrNull { it.host != null && it.host.equals(host, true) } ?: Custom
+        }
+    }
+}
+
+internal enum class RuleThinking(val label: Int) {
+    Default(R.string.rule_option_default), Off(R.string.rule_thinking_off), On(R.string.rule_thinking_on),
+}
+
+internal enum class RuleEffort(val label: Int) {
+    Default(R.string.rule_option_default), Low(R.string.rule_effort_low), High(R.string.rule_effort_high), Max(R.string.rule_effort_max),
+}
+
 internal data class RuleModelConfig(
     val address: String = DefaultModelEndpoint,
     val model: String = DefaultRuleModel,
     val enabled: Boolean = false,
+    val format: RuleApiFormat = RuleApiFormat.OpenAi,
+    val thinking: RuleThinking = RuleThinking.Default,
+    val effort: RuleEffort = RuleEffort.Default,
 ) {
+    val provider get() = RuleProvider.forAddress(address)
+    val effectiveModel get() = model.ifBlank { DefaultRuleModel.takeIf { provider == RuleProvider.DeepSeek }.orEmpty() }
+
     fun encode() = JSONObject().put("address", address).put("model", model).put("enabled", enabled)
+        .put("format", format.name).put("thinking", thinking.name).put("effort", effort.name)
 
     companion object {
         fun decode(value: JSONObject) = RuleModelConfig(
             value.getString("address"), value.getString("model"), value.getBoolean("enabled"),
+            RuleApiFormat.valueOf(value.optString("format", RuleApiFormat.OpenAi.name)),
+            RuleThinking.valueOf(value.optString("thinking", RuleThinking.Default.name)),
+            RuleEffort.valueOf(value.optString("effort", RuleEffort.Default.name)),
         ).also { if (it.enabled) it.target() }
     }
 
     fun target(): URI {
-        require(model.isNotBlank() && model.length <= 160 && model.none(Char::isISOControl))
-        return ruleModelEndpoint(address)
+        require(effectiveModel.isNotBlank() && effectiveModel.length <= 160 && effectiveModel.none(Char::isISOControl))
+        return ruleModelEndpoint(address, format)
     }
 
-    private fun sameEndpoint(stored: String?): Boolean = stored != null &&
-        runCatching { ruleModelEndpoint(stored) == ruleModelEndpoint(address) }.getOrDefault(false)
+    private fun sameEndpoint(prefs: android.content.SharedPreferences): Boolean = runCatching {
+        val stored = prefs.getString("address", null) ?: return false
+        val storedFormat = RuleApiFormat.valueOf(prefs.getString("format", RuleApiFormat.OpenAi.name)!!)
+        ruleModelEndpoint(stored, storedFormat) == ruleModelEndpoint(address, format)
+    }.getOrDefault(false)
 
     fun loadKey(context: Context): String {
         val prefs = context.ruleModelPreferences()
-        if (!sameEndpoint(prefs.getString("address", null))) return ""
+        if (!sameEndpoint(prefs)) return ""
         val stored = prefs.getString("secret", null) ?: return ""
-        return modelSecret.decrypt(stored, ruleModelEndpoint(address).toASCIIString(), "chat-completions")
+        return modelSecret.decrypt(stored, ruleModelEndpoint(address, format).toASCIIString(), "chat-completions")
     }
 
-    // A null key leaves the current credential intact when the endpoint has not changed.
+    // Portable backups restore configuration without transferring credentials.
     fun save(context: Context, key: String? = null) {
         require(key == null || key.length <= 4096 && key.none { it.isWhitespace() || it.isISOControl() })
         val prefs = context.ruleModelPreferences()
         val editor = prefs.edit().putString("address", address).putString("model", model).putBoolean("enabled", enabled)
-        if (key != null || !sameEndpoint(prefs.getString("address", null))) {
+            .putString("format", format.name).putString("thinking", thinking.name).putString("effort", effort.name)
+        if (key != null || !sameEndpoint(prefs)) {
             val encoded = key?.takeIf(String::isNotBlank)?.let {
-                modelSecret.encrypt(it, ruleModelEndpoint(address).toASCIIString(), "chat-completions")
+                modelSecret.encrypt(it, ruleModelEndpoint(address, format).toASCIIString(), "chat-completions")
             }
             editor.putString("secret", encoded)
         }
@@ -64,15 +110,25 @@ internal fun Context.ruleModelConfig(): RuleModelConfig {
     val address = store.getString("address", null) ?: DefaultModelEndpoint
     return RuleModelConfig(address,
         store.getString("model", null) ?: DefaultRuleModel.takeIf { address == DefaultModelEndpoint }.orEmpty(),
-        store.getBoolean("enabled", false))
+        store.getBoolean("enabled", false),
+        RuleApiFormat.valueOf(store.getString("format", RuleApiFormat.OpenAi.name)!!),
+        RuleThinking.valueOf(store.getString("thinking", RuleThinking.Default.name)!!),
+        RuleEffort.valueOf(store.getString("effort", RuleEffort.Default.name)!!))
 }
 
-internal fun ruleModelEndpoint(raw: String): URI {
+internal fun ruleModelEndpoint(raw: String, format: RuleApiFormat = RuleApiFormat.OpenAi): URI {
     val base = URI(raw.trim())
     require(base.scheme.equals("https", true) && base.host != null && base.userInfo == null &&
         base.rawQuery == null && base.rawFragment == null && base.port in -1..65535)
     val endpoint = base.toASCIIString().trimEnd('/')
-    return URI(if (endpoint.endsWith("/chat/completions")) endpoint else "$endpoint/chat/completions")
+    return URI(when (format) {
+        RuleApiFormat.OpenAi -> if (endpoint.endsWith("/chat/completions")) endpoint else "$endpoint/chat/completions"
+        RuleApiFormat.Anthropic -> when {
+            endpoint.endsWith("/messages") -> endpoint
+            base.rawPath.isEmpty() || base.rawPath == "/" || base.rawPath.trimEnd('/') == "/anthropic" -> "$endpoint/v1/messages"
+            else -> "$endpoint/messages"
+        }
+    })
 }
 
 internal class RuleModelHttpError(val status: Int) : IOException()
@@ -82,44 +138,94 @@ internal class RuleModelUnsupported : IOException()
 internal class RuleModelClient(
     private val connect: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection },
 ) {
+    fun models(config: RuleModelConfig, key: String): List<String> {
+        val format = if (config.provider == RuleProvider.DeepSeek) RuleApiFormat.OpenAi else config.format
+        val target = if (config.provider == RuleProvider.DeepSeek) URI("$DefaultModelEndpoint/models")
+            else URI(ruleModelEndpoint(config.address, format).toASCIIString()
+                .removeSuffix(if (format == RuleApiFormat.Anthropic) "/messages" else "/chat/completions") + "/models")
+        val rows = request(target, format, key).getJSONArray("data")
+        return (0 until rows.length()).mapNotNull {
+            rows.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() && id.length <= 160 && id.none(Char::isISOControl) }
+        }.distinct().sorted()
+    }
+
     fun generate(config: RuleModelConfig, key: String, sentence: String): JSONObject {
         require(sentence.isNotBlank() && sentence.length <= MaxRuleSentence)
-        val request = JSONObject().put("model", config.model).put("stream", false).put("messages", JSONArray(listOf(
-            JSONObject().put("role", "system").put("content", ruleModelInstructions),
-            JSONObject().put("role", "user").put("content", sentence),
-        ))).toString().toByteArray(Charsets.UTF_8)
-        val response = connect(config.target())
+        val user = JSONObject().put("role", "user").put("content", sentence)
+        val body = JSONObject().put("model", config.effectiveModel).put("stream", false)
+        if (config.format == RuleApiFormat.Anthropic) {
+            body.put("system", ruleModelInstructions).put("messages", JSONArray(listOf(user))).put("max_tokens", 8192)
+        } else {
+            val system = JSONObject().put("role", "system").put("content", ruleModelInstructions)
+            body.put("messages", JSONArray(listOf(system, user)))
+        }
+        if (config.provider == RuleProvider.DeepSeek) {
+            if (config.thinking != RuleThinking.Default) {
+                body.put("thinking", JSONObject().put("type", if (config.thinking == RuleThinking.On) "enabled" else "disabled"))
+            }
+            if (config.thinking == RuleThinking.On && config.effort != RuleEffort.Default) {
+                val effort = config.effort.name.lowercase()
+                if (config.format == RuleApiFormat.Anthropic) body.put("output_config", JSONObject().put("effort", effort))
+                else body.put("reasoning_effort", effort)
+            }
+            if (config.format == RuleApiFormat.OpenAi) body.put("max_tokens", 8192)
+        }
+        val response = request(config.target(), config.format, key, body)
+        return try {
+            val raw = when (config.format) {
+                RuleApiFormat.OpenAi -> {
+                    val choice = response.getJSONArray("choices").getJSONObject(0)
+                    if (choice.optString("finish_reason") in setOf("length", "content_filter", "tool_calls")) throw RuleModelResponseError()
+                    choice.getJSONObject("message").get("content") as? String ?: throw RuleModelResponseError()
+                }
+                RuleApiFormat.Anthropic -> {
+                    if (response.optString("stop_reason") in setOf("max_tokens", "refusal", "tool_use")) throw RuleModelResponseError()
+                    val blocks = response.getJSONArray("content")
+                    (0 until blocks.length()).map { blocks.getJSONObject(it) }.filter { it.optString("type") == "text" }
+                        .joinToString("\n") { it.getString("text") }
+                }
+            }.trim()
+            val json = if (raw.startsWith("```") && raw.endsWith("```") && '\n' in raw) {
+                raw.substringAfter('\n').dropLast(3).trim()
+            } else raw
+            val tokener = JSONTokener(json)
+            val result = tokener.nextValue() as? JSONObject ?: throw RuleModelResponseError()
+            if (tokener.nextClean() != '\u0000') throw RuleModelResponseError()
+            result
+        } catch (_: org.json.JSONException) {
+            throw RuleModelResponseError()
+        }
+    }
+
+    private fun request(target: URI, format: RuleApiFormat, key: String, payload: JSONObject? = null): JSONObject {
+        val response = connect(target)
         try {
-            response.requestMethod = "POST"
+            response.requestMethod = if (payload == null) "GET" else "POST"
             response.instanceFollowRedirects = false
             response.useCaches = false
             response.connectTimeout = 10_000
-            response.readTimeout = 25_000
-            response.doOutput = true
-            response.setRequestProperty("Content-Type", "application/json")
+            response.readTimeout = if (payload == null) 15_000 else 60_000
             response.setRequestProperty("Accept", "application/json")
-            if (key.isNotBlank()) response.setRequestProperty("Authorization", "Bearer $key")
-            response.setFixedLengthStreamingMode(request.size)
-            response.outputStream.use { it.write(request) }
+            if (format == RuleApiFormat.Anthropic) {
+                response.setRequestProperty("anthropic-version", "2023-06-01")
+                if (key.isNotBlank()) response.setRequestProperty("x-api-key", key)
+            } else if (key.isNotBlank()) {
+                response.setRequestProperty("Authorization", "Bearer $key")
+            }
+            if (payload != null) {
+                val bytes = payload.toString().toByteArray(Charsets.UTF_8)
+                response.doOutput = true
+                response.setRequestProperty("Content-Type", "application/json")
+                response.setFixedLengthStreamingMode(bytes.size)
+                response.outputStream.use { it.write(bytes) }
+            }
             val status = response.responseCode
             if (status != 200) throw RuleModelHttpError(status)
-            val body = response.inputStream.use { it.readNBytes(256 * 1024 + 1) }
-            if (body.size > 256 * 1024) throw RuleModelResponseError()
-            return try {
-                val choice = JSONObject(body.toString(Charsets.UTF_8)).getJSONArray("choices").getJSONObject(0)
-                if (choice.optString("finish_reason") in setOf("length", "content_filter", "tool_calls")) throw RuleModelResponseError()
-                val raw = (choice.getJSONObject("message").get("content") as? String)?.trim()
-                    ?: throw RuleModelResponseError()
-                val json = if (raw.startsWith("```") && raw.endsWith("```") && '\n' in raw) {
-                    raw.substringAfter('\n').dropLast(3).trim()
-                } else raw
-                val tokener = JSONTokener(json)
-                val result = tokener.nextValue() as? JSONObject ?: throw RuleModelResponseError()
-                if (tokener.nextClean() != '\u0000') throw RuleModelResponseError()
-                result
-            } catch (_: org.json.JSONException) {
-                throw RuleModelResponseError()
-            }
+            val limit = 1024 * 1024
+            val body = response.inputStream.use { it.readNBytes(limit + 1) }
+            if (body.size > limit) throw RuleModelResponseError()
+            return try { JSONObject(body.toString(Charsets.UTF_8)) }
+            catch (_: org.json.JSONException) { throw RuleModelResponseError() }
         } finally {
             response.disconnect()
         }

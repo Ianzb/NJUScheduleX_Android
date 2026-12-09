@@ -105,6 +105,55 @@ class RuleGenerationTest {
         }
     }
 
+    @Test fun deepSeekAnthropicConfigurationAndModelDiscovery() {
+        val config = RuleModelConfig(RuleProvider.DeepSeek.address(RuleApiFormat.Anthropic), "", true,
+            RuleApiFormat.Anthropic, RuleThinking.On, RuleEffort.Low)
+        assertEquals("https://api.deepseek.com/anthropic/v1/messages", config.target().toString())
+        assertEquals(config, RuleModelConfig.decode(config.encode()))
+        val legacy = JSONObject().put("address", "https://example.test/v1").put("model", "custom").put("enabled", true)
+        assertEquals(RuleApiFormat.OpenAi, RuleModelConfig.decode(legacy).format)
+        val response = """{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"ignored"},{"type":"text","text":"{\"action\":\"Alarm\",\"trigger\":\"AtTime\",\"clock\":\"07:30\"}"}]}"""
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val captured = AtomicReference<Triple<String, String, JSONObject>>()
+        val discovery = AtomicReference<Pair<String, String>>()
+        server.createContext("/anthropic/v1/messages") { exchange ->
+            exchange.use {
+                captured.set(Triple(it.requestHeaders.getFirst("x-api-key"),
+                    it.requestHeaders.getFirst("anthropic-version"), JSONObject(it.requestBody.readBytes().decodeToString())))
+                val bytes = response.encodeToByteArray()
+                it.sendResponseHeaders(200, bytes.size.toLong())
+                it.responseBody.write(bytes)
+            }
+        }
+        server.createContext("/models") { exchange ->
+            exchange.use {
+                discovery.set(it.requestMethod to it.requestHeaders.getFirst("Authorization"))
+                val bytes = """{"data":[{"id":"deepseek-flash"},{"id":"deepseek-v4-pro"}]}""".encodeToByteArray()
+                it.sendResponseHeaders(200, bytes.size.toLong())
+                it.responseBody.write(bytes)
+            }
+        }
+        server.start()
+        try {
+            val client = RuleModelClient { target ->
+                URI("http://127.0.0.1:${server.address.port}${target.path}").toURL().openConnection() as HttpURLConnection
+            }
+            val rule = client.generate(config, "test-key", "Set an alarm at 7:30.")
+            val (key, version, body) = captured.get()
+            assertEquals("test-key", key)
+            assertEquals("2023-06-01", version)
+            assertEquals("deepseek-flash", body.getString("model"))
+            assertEquals("enabled", body.getJSONObject("thinking").getString("type"))
+            assertEquals("low", body.getJSONObject("output_config").getString("effort"))
+            assertEquals(1, body.getJSONArray("messages").length())
+            assertEquals("07:30", rule.getString("clock"))
+            assertEquals(listOf("deepseek-flash", "deepseek-v4-pro"), client.models(config, "test-key"))
+            assertEquals("GET" to "Bearer test-key", discovery.get())
+        } finally {
+            server.stop(0)
+        }
+    }
+
     @Test fun invalidModelOutputCannotChangeTheDraft() {
         fun decode(json: String) = modelRuleDraft(JSONObject(json), base, emptyList(), emptyList(), 18, 12)
         assertThrows(RuleModelResponseError::class.java) { decode("""{"action":"Alarm","trigger":"AtTime"}""") }
