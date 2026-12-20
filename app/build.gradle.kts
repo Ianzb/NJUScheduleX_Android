@@ -33,8 +33,8 @@ android {
         applicationId = "cn.ianzb.njuschedulex"
         minSdk = 33
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.6.0"
+        versionCode = 12
+        versionName = "0.7.0"
         buildConfigField("String", "RELEASE_REPOSITORY", "\"$releaseRepository\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -92,6 +92,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }
+
 
 
 
