@@ -95,12 +95,6 @@ internal fun LiveText.islandTemplate(field: IslandField, phase: LivePhase, strin
         IslandField.LocationValue -> LivePlaceholder.Location.chineseToken
     }
 
-internal fun LiveText.islandDetailTemplates(phase: LivePhase, strings: Resources): List<IslandDetail> =
-    listOf(
-        IslandDetail(islandTemplate(IslandField.StatusLabel, phase, strings), islandTemplate(IslandField.StatusValue, phase, strings)),
-        IslandDetail(islandTemplate(IslandField.LocationLabel, phase, strings), islandTemplate(IslandField.LocationValue, phase, strings)),
-    )
-
 internal fun LiveText.nativeChipTemplate(phase: LivePhase): String = chip.ifBlank {
     (if (phase == LivePhase.After) LivePlaceholder.Elapsed else LivePlaceholder.Countdown).chineseToken
 }
@@ -154,6 +148,13 @@ internal data class LiveAppearance(
 ) {
     operator fun get(field: IslandField): String = island.getValue(field)
 }
+
+// MIUI's compress pass caps the hint right column at 80dp, so status, location label and location share the full-width content line.
+internal fun LiveAppearance.islandHintContent(): String =
+    listOf(IslandField.StatusLabel, IslandField.LocationLabel, IslandField.LocationValue)
+        .map { get(it) }
+        .filter(String::isNotBlank)
+        .joinToString(" · ")
 
 internal fun RuleEvent.liveAppearance(now: Instant, zone: ZoneId, strings: Resources): LiveAppearance {
     val phase = phaseAt(now)
@@ -305,9 +306,7 @@ private fun focusExtras(
     appearance[IslandField.ExpandedTitle].takeIf(String::isNotBlank)?.let { base.put("title", it) }
     appearance[IslandField.Secondary].takeIf(String::isNotBlank)?.let { base.put("content", it) }
     val hint = JSONObject().put("type", 2)
-    appearance[IslandField.StatusLabel].takeIf(String::isNotBlank)?.let { hint.put("content", it) }
-    appearance[IslandField.LocationLabel].takeIf(String::isNotBlank)?.let { hint.put("subContent", it) }
-    appearance[IslandField.LocationValue].takeIf(String::isNotBlank)?.let { hint.put("subTitle", it) }
+    appearance.islandHintContent().takeIf(String::isNotBlank)?.let { hint.put("content", it) }
     val expandedTimer = appearance.expandedTimer
     if (expandedTimer == null) appearance[IslandField.StatusValue].takeIf(String::isNotBlank)?.let { hint.put("title", it) }
     else hint.put("timerInfo", expandedTimer.encode(now))
@@ -343,7 +342,7 @@ private fun focusExtras(
             if (appearance.expandedIcon == ExpandedIslandIcon.Course) {
                 val dot = Bitmap.createBitmap(88, 88, Bitmap.Config.ARGB_8888)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = appearance.courseAccentArgb }
-                Canvas(dot).drawCircle(50f, 38f, 16f, paint)
+                Canvas(dot).drawCircle(54f, 34f, 16f, paint)
                 putParcelable(EXPANDED_ICON, Icon.createWithBitmap(dot))
             }
         })

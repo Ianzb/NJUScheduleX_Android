@@ -145,9 +145,15 @@ internal fun LiveTestPage(
                 }
             }
             if (island) {
-                val details = nativeIslandDetails.map { (label, value) -> IslandDetail(appearance[label], appearance[value]) }
-                    .filter { it.caption.isNotBlank() || it.value.isNotBlank() } + appearance.extraDetails
-                details.chunked(2).forEach { pair ->
+                val hint = appearance.islandHintContent()
+                val hintValue = appearance[IslandField.StatusValue]
+                if (hint.isNotBlank() || hintValue.isNotBlank()) {
+                    Column {
+                        if (hint.isNotBlank()) Text(hint, style = MiuixTheme.textStyles.footnote1)
+                        if (hintValue.isNotBlank()) Text(hintValue, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                appearance.extraDetails.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ControlSpacing)) {
                         pair.forEach { detail ->
                             Column(Modifier.weight(1f)) {
@@ -203,11 +209,6 @@ internal fun LiveTestPage(
     }
 }
 
-private val nativeIslandDetails = listOf(
-    IslandField.StatusLabel to IslandField.StatusValue,
-    IslandField.LocationLabel to IslandField.LocationValue,
-)
-
 @Composable
 internal fun LiveTemplateEditor(
     phase: LivePhase, original: LiveText, summaryFields: List<SummaryField>, islandOnly: Boolean = false, apply: (LiveText) -> Unit,
@@ -216,10 +217,11 @@ internal fun LiveTemplateEditor(
     var activeField by remember { mutableStateOf<TextFieldState?>(null) }
     var summaryTarget by remember { mutableStateOf<TextFieldState?>(null) }
     val defaults = IslandField.entries.associateWith { original.islandTemplate(it, phase, strings) }
-    val standaloneFields = listOf(IslandField.Left, IslandField.Right, IslandField.ExpandedTitle)
-    val fields = standaloneFields.associateWith { field ->
-        key(field) { rememberTextFieldState(initialText = defaults.getValue(field)) }
-    }
+    val fields = listOf(IslandField.Left, IslandField.Right, IslandField.ExpandedTitle,
+        IslandField.StatusLabel, IslandField.StatusValue, IslandField.LocationLabel, IslandField.LocationValue)
+        .associateWith { field ->
+            key(field) { rememberTextFieldState(initialText = defaults.getValue(field)) }
+        }
     val titleDefault = original.title.ifBlank { phase.title }
     val bodyDefault = original.detail.ifBlank { strings.getString(phase.detailRes) }
     val chipDefault = original.nativeChipTemplate(phase)
@@ -250,7 +252,7 @@ internal fun LiveTemplateEditor(
     var expandedQuietToggle by rememberSaveable { mutableStateOf(original.expandedQuietToggle) }
     var glowArgb by rememberSaveable { mutableStateOf(original.expandedGlowArgb) }
 
-    val initialDetails = original.islandDetailTemplates(phase, strings) + original.moreDetails
+    val initialDetails = original.moreDetails
     var detailIds by rememberSaveable {
         mutableStateOf(initialDetails.indices.filter { initialDetails[it].caption.isNotBlank() || initialDetails[it].value.isNotBlank() })
     }
@@ -277,10 +279,6 @@ internal fun LiveTemplateEditor(
     }
     fields.forEach { (field, input) -> update(field, input.text.toString()) }
     nativeSecondary.forEachIndexed { id, field -> update(field, secondaryFields[id]?.text?.toString().orEmpty()) }
-    nativeIslandDetails.forEachIndexed { id, (caption, value) ->
-        update(caption, detailFields[id]?.first?.text?.toString().orEmpty())
-        update(value, detailFields[id]?.second?.text?.toString().orEmpty())
-    }
     val draft = original.copy(
         title = title.text.toString().takeUnless { it == titleDefault } ?: original.title,
         detail = detail.text.toString().takeUnless { it == bodyDefault } ?: original.detail,
@@ -289,7 +287,7 @@ internal fun LiveTemplateEditor(
         island = island, islandIcon = islandIcon, highlightLeft = highlightLeft, highlightRight = highlightRight,
         moreSecondary = secondaryIds.filter { it >= nativeSecondary.size }.map { secondaryFields.getValue(it).text.toString() }
             .filter(String::isNotBlank),
-        moreDetails = detailIds.filter { it >= nativeIslandDetails.size }.map { id ->
+        moreDetails = detailIds.map { id ->
             val (caption, value) = detailFields.getValue(id)
             IslandDetail(caption.text.toString(), value.text.toString())
         }.filter { it.caption.isNotBlank() || it.value.isNotBlank() },
@@ -338,9 +336,21 @@ internal fun LiveTemplateEditor(
                     secondaryIds = (secondaryIds + id).sorted()
                 }
             }
+            Group(stringResource(R.string.island_detail_number, 1)) {
+                FormFields {
+                    TemplateInput(strings.getString(IslandField.StatusLabel.label), fields.getValue(IslandField.StatusLabel), focus)
+                    TemplateInput(strings.getString(IslandField.StatusValue.label), fields.getValue(IslandField.StatusValue), focus)
+                }
+            }
+            Group(stringResource(R.string.island_detail_number, 2)) {
+                FormFields {
+                    TemplateInput(strings.getString(IslandField.LocationLabel.label), fields.getValue(IslandField.LocationLabel), focus)
+                    TemplateInput(strings.getString(IslandField.LocationValue.label), fields.getValue(IslandField.LocationValue), focus)
+                }
+            }
             detailIds.forEachIndexed { index, id ->
                 val (caption, value) = detailFields.getValue(id)
-                Group(stringResource(R.string.island_detail_number, index + 1)) {
+                Group(stringResource(R.string.island_detail_number, index + 3)) {
                     FormFields {
                         TemplateInput(stringResource(R.string.island_detail_caption), caption, focus)
                         TemplateInput(stringResource(R.string.island_detail_value), value, focus)
@@ -352,9 +362,9 @@ internal fun LiveTemplateEditor(
                     }
                 }
             }
-            if (detailIds.size < nativeIslandDetails.size + LiveText.MaxExtraDetails) {
+            if (detailIds.size < LiveText.MaxExtraDetails) {
                 PageAction(stringResource(R.string.island_add_detail), ScheduleIcons.Add) {
-                    val id = nativeIslandDetails.indices.firstOrNull { it !in detailIds } ?: nextDetailId++
+                    val id = nextDetailId++
                     detailIds = (detailIds + id).sorted()
                 }
             }
