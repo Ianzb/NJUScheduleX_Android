@@ -113,7 +113,8 @@ class BackupAndNotificationTest {
             LiveNotificationStyle.Native, canPromote = false)
         assertFalse(requireNotNull(native.publicVersion).extras.containsKey("miui.focus.param"))
         assertEquals("Expanded", params.getJSONObject("baseInfo").getString("title"))
-        assertEquals("Extra · 1–2 · More details\nPeriods 1–2\nLocation " + strings.getString(R.string.week_example_location),
+        assertEquals(strings.getString(R.string.location) + " · " + strings.getString(R.string.week_example_location) +
+            "\nExtra · 1–2 · More details\nPeriods 1–2\nLocation " + strings.getString(R.string.week_example_location),
             params.getJSONObject("baseInfo").getString("subContent"))
         assertEquals(1, params.getJSONObject("picInfo").getInt("type"))
         assertFalse(params.getJSONObject("picInfo").has("pic"))
@@ -121,8 +122,7 @@ class BackupAndNotificationTest {
         assertEquals("outer_glow", params.getString("outEffectSrc"))
         assertEquals("#2A72DC", params.getString("outEffectColor"))
         val hint = params.getJSONObject("hintInfo")
-        assertEquals(strings.getString(R.string.island_until_end) + " · " + strings.getString(R.string.location) +
-            " · " + strings.getString(R.string.week_example_location), hint.getString("content"))
+        assertEquals(strings.getString(R.string.island_until_end), hint.getString("content"))
         assertFalse(hint.has("subContent"))
         assertFalse(hint.has("subTitle"))
         assertFalse(hint.has("title"))
@@ -193,18 +193,18 @@ class BackupAndNotificationTest {
         assertTrue(minX >= 37 && maxX <= 70 && minY >= 17 && maxY <= 50)
     }
 
-    @Test fun islandHintMergesStatusAndLocationIntoFullWidthLine() {
+    @Test fun islandHintKeepsStatusAndShowsLocationOnBaseRow() {
         val strings = context.scheduleResources()
         val now = Instant.parse("2026-11-30T08:00:00Z")
         val open = android.app.PendingIntent.getActivity(context, 1,
             android.content.Intent(context, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)
-        fun hintOf(phase: LivePhase, place: String, options: AutomationOptions = AutomationOptions()): org.json.JSONObject {
+        fun paramsOf(phase: LivePhase, place: String, options: AutomationOptions = AutomationOptions()): org.json.JSONObject {
             val event = liveTestEvent(phase, now, strings, options)
             val located = event.copy(courseSlot = event.slot.copy(meeting = event.slot.meeting.copy(place = place)))
             val notice = located.liveNotification(context, now, java.time.ZoneOffset.UTC, open, null,
                 LiveNotificationStyle.XiaomiIsland, canPromote = false, isTest = true)
             return org.json.JSONObject(notice.extras.getString("miui.focus.param").orEmpty())
-                .getJSONObject("param_v2").getJSONObject("hintInfo")
+                .getJSONObject("param_v2")
         }
         val status = mapOf(
             LivePhase.Before to strings.getString(R.string.island_until_start),
@@ -214,13 +214,15 @@ class BackupAndNotificationTest {
         val countdown = mapOf(LivePhase.Before to true, LivePhase.InClass to true, LivePhase.After to false)
         val locations = listOf("逸夫楼", "南京大学仙林校区计算机楼报告厅", "南京大学仙林校区计算机科学与技术楼一楼报告厅")
         for (phase in LivePhase.entries) for (place in locations) {
-            val hint = hintOf(phase, place)
-            assertEquals(status.getValue(phase) + " · " + strings.getString(R.string.location) + " · " + place,
-                hint.getString("content"))
+            val params = paramsOf(phase, place)
+            val hint = params.getJSONObject("hintInfo")
+            assertEquals(status.getValue(phase), hint.getString("content"))
             assertFalse(hint.has("subContent"))
             assertFalse(hint.has("subTitle"))
             assertFalse(hint.has("title"))
             assertEquals(if (countdown.getValue(phase)) -1 else 1, hint.getJSONObject("timerInfo").getInt("timerType"))
+            assertEquals(strings.getString(R.string.location) + " · " + place,
+                params.getJSONObject("baseInfo").getString("subContent"))
         }
         val english = context.createConfigurationContext(Configuration(strings.configuration).apply {
             setLocale(Locale.ENGLISH)
@@ -228,8 +230,8 @@ class BackupAndNotificationTest {
         for (place in listOf("Room 101", "Xianlin Campus Computing Building", "Nanjing University Xianlin Campus Computing Building Room 101")) {
             val sample = liveTestEvent(LivePhase.Before, now, english)
             val event = sample.copy(courseSlot = sample.slot.copy(meeting = sample.slot.meeting.copy(place = place)))
-            assertEquals(english.getString(R.string.island_until_start) + " · " + english.getString(R.string.location) +
-                " · " + place, event.liveAppearance(now, java.time.ZoneOffset.UTC, english).islandHintContent())
+            assertEquals(english.getString(R.string.location) + " · " + place,
+                event.liveAppearance(now, java.time.ZoneOffset.UTC, english).islandLocationLine())
         }
         val customTemplate = LiveText(island = mapOf(
             IslandField.StatusLabel to "Starts",
@@ -240,34 +242,52 @@ class BackupAndNotificationTest {
         val customOptions = AutomationOptions(liveTexts = mapOf(LivePhase.Before to customTemplate))
         val restoredTemplate = AutomationOptions.decode(customOptions.encode()).liveTexts.getValue(LivePhase.Before)
         assertEquals(customTemplate, restoredTemplate)
-        val customHint = hintOf(LivePhase.Before, "Room 101", customOptions)
-        assertEquals("Starts · 上课地点 · Room 101", customHint.getString("content"))
+        assertEquals("上课地点", restoredTemplate.island[IslandField.LocationLabel])
+        val customParams = paramsOf(LivePhase.Before, "Room 101", customOptions)
+        val customHint = customParams.getJSONObject("hintInfo")
+        assertEquals("Starts", customHint.getString("content"))
         assertEquals("in 5 min", customHint.getString("title"))
         assertFalse(customHint.has("subContent"))
         assertFalse(customHint.has("subTitle"))
         assertFalse(customHint.has("timerInfo"))
+        assertEquals("上课地点 · Room 101", customParams.getJSONObject("baseInfo").getString("subContent"))
         val legacyTemplate = LiveText(island = mapOf(
             IslandField.LocationLabel to "上课地点",
             IslandField.LocationValue to "{location}",
         ))
         val legacyRestored = AutomationOptions.decode(
             AutomationOptions(liveTexts = mapOf(LivePhase.Before to legacyTemplate)).encode())
+        assertEquals("上课地点", legacyRestored.liveTexts.getValue(LivePhase.Before).island[IslandField.LocationLabel])
         val longPlace = "南京大学仙林校区计算机科学与技术楼一楼报告厅"
-        val legacyHint = hintOf(LivePhase.Before, longPlace, legacyRestored)
-        assertEquals(strings.getString(R.string.island_until_start) + " · 上课地点 · " + longPlace,
-            legacyHint.getString("content"))
+        val legacyParams = paramsOf(LivePhase.Before, longPlace, legacyRestored)
+        val legacyHint = legacyParams.getJSONObject("hintInfo")
+        assertEquals(strings.getString(R.string.island_until_start), legacyHint.getString("content"))
         assertFalse(legacyHint.has("subContent"))
         assertFalse(legacyHint.has("subTitle"))
+        assertFalse(legacyHint.has("title"))
+        assertEquals(-1, legacyHint.getJSONObject("timerInfo").getInt("timerType"))
+        assertEquals("上课地点 · $longPlace", legacyParams.getJSONObject("baseInfo").getString("subContent"))
         val blankLabel = LiveText(island = mapOf(
             IslandField.StatusLabel to "Starts",
             IslandField.LocationLabel to "",
             IslandField.LocationValue to "{location}",
         ))
-        val blankHint = hintOf(LivePhase.Before, "Room 101",
+        val blankParams = paramsOf(LivePhase.Before, "Room 101",
             AutomationOptions(liveTexts = mapOf(LivePhase.Before to blankLabel)))
-        assertEquals("Starts · Room 101", blankHint.getString("content"))
+        val blankHint = blankParams.getJSONObject("hintInfo")
+        assertEquals("Starts", blankHint.getString("content"))
         assertFalse(blankHint.has("subContent"))
         assertFalse(blankHint.has("subTitle"))
+        assertEquals("Room 101", blankParams.getJSONObject("baseInfo").getString("subContent"))
+        val blankValue = LiveText(island = mapOf(
+            IslandField.LocationLabel to "上课地点",
+            IslandField.LocationValue to "",
+        ))
+        val blankValueParams = paramsOf(LivePhase.Before, "Room 101",
+            AutomationOptions(liveTexts = mapOf(LivePhase.Before to blankValue)))
+        assertEquals("", blankValueParams.getJSONObject("baseInfo").getString("subContent"))
+        assertEquals(strings.getString(R.string.island_until_start),
+            blankValueParams.getJSONObject("hintInfo").getString("content"))
     }
 
     @Test fun islandQuietTestAppliesAndReleasesSystemMode() = runBlocking {

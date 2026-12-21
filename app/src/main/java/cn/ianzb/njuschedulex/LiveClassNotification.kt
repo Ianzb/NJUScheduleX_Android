@@ -149,12 +149,12 @@ internal data class LiveAppearance(
     operator fun get(field: IslandField): String = island.getValue(field)
 }
 
-// MIUI's compress pass caps the hint right column at 80dp, so status, location label and location share the full-width content line.
-internal fun LiveAppearance.islandHintContent(): String =
-    listOf(IslandField.StatusLabel, IslandField.LocationLabel, IslandField.LocationValue)
-        .map { get(it) }
-        .filter(String::isNotBlank)
-        .joinToString(" · ")
+// MIUI's compress pass caps the hint row's right column at 80dp, so the location uses the full-width base info row instead.
+internal fun LiveAppearance.islandLocationLine(): String {
+    val value = get(IslandField.LocationValue)
+    if (value.isBlank()) return ""
+    return listOf(get(IslandField.LocationLabel), value).filter(String::isNotBlank).joinToString(" · ")
+}
 
 internal fun RuleEvent.liveAppearance(now: Instant, zone: ZoneId, strings: Resources): LiveAppearance {
     val phase = phaseAt(now)
@@ -299,14 +299,14 @@ private fun focusExtras(
     val extraDetails = appearance.extraDetails.map { detail ->
         listOf(detail.caption, detail.value).filter(String::isNotBlank).joinToString(" ")
     }
-    val secondary = listOf(appearance.extraSecondary.joinToString(" · ")) + extraDetails
+    val secondary = listOf(appearance.islandLocationLine(), appearance.extraSecondary.joinToString(" · ")) + extraDetails
     val base = JSONObject().put("type", 2)
         .put("subContent", secondary.filter(String::isNotBlank).joinToString("\n"))
         .put("showDivider", true)
     appearance[IslandField.ExpandedTitle].takeIf(String::isNotBlank)?.let { base.put("title", it) }
     appearance[IslandField.Secondary].takeIf(String::isNotBlank)?.let { base.put("content", it) }
     val hint = JSONObject().put("type", 2)
-    appearance.islandHintContent().takeIf(String::isNotBlank)?.let { hint.put("content", it) }
+    appearance[IslandField.StatusLabel].takeIf(String::isNotBlank)?.let { hint.put("content", it) }
     val expandedTimer = appearance.expandedTimer
     if (expandedTimer == null) appearance[IslandField.StatusValue].takeIf(String::isNotBlank)?.let { hint.put("title", it) }
     else hint.put("timerInfo", expandedTimer.encode(now))

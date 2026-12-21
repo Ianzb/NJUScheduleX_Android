@@ -19,17 +19,17 @@ class LiveIslandHintTest {
         expandedGlow = false, expandedGlowArgb = null, expandedQuietToggle = true,
     )
 
-    @Test fun hintContentJoinsStatusLocationLabelAndValueOnOneLine() {
-        assertEquals("距离上课 · 地点 · 逸夫楼", appearance("距离上课", "地点", "逸夫楼").islandHintContent())
-        assertEquals("Class begins in · Location · Room 101",
-            appearance("Class begins in", "Location", "Room 101").islandHintContent())
-        assertEquals("距离上课 · 上课地点 · 南京大学仙林校区计算机科学与技术楼一楼报告厅",
-            appearance("距离上课", "上课地点", "南京大学仙林校区计算机科学与技术楼一楼报告厅").islandHintContent())
+    @Test fun locationLineJoinsLabelAndValueForBaseInfoRow() {
+        assertEquals("地点 · 逸夫楼", appearance("距离上课", "地点", "逸夫楼").islandLocationLine())
+        assertEquals("Location · Room 101", appearance("Class begins in", "Location", "Room 101").islandLocationLine())
+        assertEquals("上课地点 · 南京大学仙林校区计算机科学与技术楼一楼报告厅",
+            appearance("距离上课", "上课地点", "南京大学仙林校区计算机科学与技术楼一楼报告厅").islandLocationLine())
         assertEquals("南京大学仙林校区计算机科学与技术楼一楼报告厅",
-            appearance("", "", "南京大学仙林校区计算机科学与技术楼一楼报告厅").islandHintContent())
-        assertEquals("距离上课 · 逸夫楼", appearance("距离上课", "", "逸夫楼").islandHintContent())
-        assertEquals("距离上课", appearance("距离上课", "", "").islandHintContent())
-        assertEquals("", appearance("", "", "").islandHintContent())
+            appearance("", "", "南京大学仙林校区计算机科学与技术楼一楼报告厅").islandLocationLine())
+        assertEquals("逸夫楼", appearance("距离上课", "", "逸夫楼").islandLocationLine())
+        assertEquals("", appearance("距离上课", "地点", "").islandLocationLine())
+        assertEquals("", appearance("距离上课", "", "").islandLocationLine())
+        assertEquals("", appearance("", "地点", "").islandLocationLine())
     }
 
     @Test fun legacyTemplateKeepsCustomLocationLabelAcrossReadAndSave() {
