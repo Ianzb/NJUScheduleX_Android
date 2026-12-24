@@ -83,7 +83,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BadgedBox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -203,7 +203,7 @@ internal fun IosLiquidGlassNavigationBar(
     icons: List<ImageVector>,
     selectedIndex: Int,
     onItemClick: (Int) -> Unit,
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
     isBlurActive: Boolean,
     modifier: Modifier = Modifier,
     badge: (Int) -> (@Composable () -> Unit)? = { null },

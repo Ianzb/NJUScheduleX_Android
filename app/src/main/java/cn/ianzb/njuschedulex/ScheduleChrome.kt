@@ -249,7 +249,7 @@ internal fun ScheduleDock(
     items: List<String>,
     icons: List<ImageVector>,
     selectedIndex: Int,
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
     blurActive: Boolean,
     onItemSelected: (Int) -> Unit,
     onSearchClick: (() -> Unit)? = null,

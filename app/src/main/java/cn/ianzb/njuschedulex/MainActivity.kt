@@ -594,7 +594,12 @@ private fun ScheduleApp(
                 val searchAlpha = rememberGlassSearchBarAlpha(searchExpanded)
                 val resultsState = rememberLazyListState()
                 val rootRoute = route.page == Page.Root
-                val barBackdrop = if (rootRoute && !rail && blurActive) rememberLayerBackdrop(backgroundColor = surface) else null
+                val barContentBackdrop = if (rootRoute && !rail && blurActive) {
+                    rememberLayerBackdrop(backgroundColor = if (hasBackground) Color.Unspecified else surface)
+                } else null
+                val barBackdrop: Backdrop? = if (barContentBackdrop != null && hasBackground && imageBackdrop != null) {
+                    rememberCombinedBackdrop(imageBackdrop, barContentBackdrop)
+                } else barContentBackdrop
                 val entryContent: @Composable (Dp) -> Unit = { dockHeight ->
                 CompositionLocalProvider(LocalScheduleBackdrop provides pageBackdrop) {
                     RetainedDialog(newRelease.takeIf { isActive }) { release, show, finish ->
@@ -1378,7 +1383,7 @@ private fun ScheduleApp(
                         ) { globalPadding ->
                             val dockHeight = globalPadding.calculateBottomPadding()
                             Box(Modifier.fillMaxSize()
-                                .then(if (barBackdrop != null) Modifier.layerBackdrop(barBackdrop) else Modifier)) {
+                                .then(if (barContentBackdrop != null) Modifier.layerBackdrop(barContentBackdrop) else Modifier)) {
                                 entryContent(dockHeight)
                             }
                         }

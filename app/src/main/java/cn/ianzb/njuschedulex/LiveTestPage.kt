@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -133,21 +132,9 @@ internal fun LiveTestPage(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val title = if (island) appearance[IslandField.ExpandedTitle] else appearance.title
                     if (title.isNotBlank()) Text(title, fontWeight = FontWeight.SemiBold)
-                    if (island) {
-                        val secondary = appearance[IslandField.Secondary]
-                        val location = appearance.islandLocationLine()
-                        if (secondary.isNotBlank() || location.isNotBlank()) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ControlSpacing)) {
-                                if (secondary.isNotBlank()) Text(secondary, style = MiuixTheme.textStyles.body2, maxLines = 1)
-                                if (location.isNotBlank()) Text(location, style = MiuixTheme.textStyles.body2,
-                                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        appearance.extraSecondary.forEach { Text(it, style = MiuixTheme.textStyles.body2) }
-                    } else {
-                        val body = appearance.detail
-                        if (body.isNotBlank()) Text(body, style = MiuixTheme.textStyles.body2)
-                    }
+                    val body = if (island) appearance[IslandField.Secondary] else appearance.detail
+                    if (body.isNotBlank()) Text(body, style = MiuixTheme.textStyles.body2)
+                    if (island) appearance.extraSecondary.forEach { Text(it, style = MiuixTheme.textStyles.body2) }
                 }
                 if (island) when (appearance.expandedIcon) {
                     ExpandedIslandIcon.None -> Unit
@@ -158,15 +145,9 @@ internal fun LiveTestPage(
                 }
             }
             if (island) {
-                val hint = appearance[IslandField.StatusLabel]
-                val hintValue = appearance[IslandField.StatusValue]
-                if (hint.isNotBlank() || hintValue.isNotBlank()) {
-                    Column {
-                        if (hint.isNotBlank()) Text(hint, style = MiuixTheme.textStyles.footnote1)
-                        if (hintValue.isNotBlank()) Text(hintValue, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                appearance.extraDetails.chunked(2).forEach { pair ->
+                val details = nativeIslandDetails.map { (label, value) -> IslandDetail(appearance[label], appearance[value]) }
+                    .filter { it.caption.isNotBlank() || it.value.isNotBlank() } + appearance.extraDetails
+                details.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ControlSpacing)) {
                         pair.forEach { detail ->
                             Column(Modifier.weight(1f)) {
@@ -221,6 +202,11 @@ internal fun LiveTestPage(
         }
     }
 }
+
+private val nativeIslandDetails = listOf(
+    IslandField.StatusLabel to IslandField.StatusValue,
+    IslandField.LocationLabel to IslandField.LocationValue,
+)
 
 @Composable
 internal fun LiveTemplateEditor(
