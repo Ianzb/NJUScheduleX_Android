@@ -125,5 +125,18 @@ class BackupCodecTest {
             BackupCodec.decode(valid.replace("\"end\": 3", "\"end\": 1"))
         }
     }
+
+    @Test fun rejectsDeeplyNestedBackupJson() {
+        val root = org.json.JSONObject(BackupCodec.encode(example))
+        val nested = org.json.JSONArray()
+        var current = nested
+        repeat(17) {
+            val child = org.json.JSONArray()
+            current.put(child)
+            current = child
+        }
+        root.put("extra", nested)
+        assertThrows(IllegalArgumentException::class.java) { BackupCodec.decode(root.toString()) }
+    }
 }
 

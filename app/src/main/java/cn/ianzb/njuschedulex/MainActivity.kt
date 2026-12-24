@@ -554,8 +554,6 @@ private fun ScheduleApp(
     } else hasImageBackground
     val icons = listOf(ScheduleIcons.HomeOutline, ScheduleIcons.ListView, ScheduleIcons.ClockOutline, ScheduleIcons.SettingsOutline)
     val navigationItems = titles.zip(icons) { title, icon -> GlassNavigationItem(icon, label = title) }
-    val searchExpanded = activePage == Page.Search
-    val searchAlpha = rememberGlassSearchBarAlpha(searchExpanded)
     val subpage = activePage !in listOf(Page.Root, Page.Search)
     var skipRouteTransition by remember { mutableStateOf(false) }
     LaunchedEffect(skipRouteTransition) {
@@ -574,31 +572,6 @@ private fun ScheduleApp(
         }
     }
     Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            contentWindowInsets = WindowInsets(0),
-            bottomBar = {
-                if (!rail && !subpage) Box {
-                    ScrollEdgeBand(pageBackdrop, top = false,
-                        modifier = Modifier.matchParentSize().graphicsLayer { alpha = searchAlpha.value },
-                        solidEnd = true,
-                        blurOnly = dockBlurOnly)
-                    ScheduleDock(
-                        liquid = options.liquidDock, items = titles, icons = icons, selectedIndex = dockTab,
-                        backdrop = pageBackdrop, blurActive = blurActive, onItemSelected = onItemSelected,
-                        onSearchClick = if (dockTab == HomeTab.Timetable.ordinal && !options.liquidDock) ({
-                            navJob?.cancel()
-                            scope.launch {
-                                pager.scrollToPage(HomeTab.Timetable.ordinal)
-                                activePage = Page.Search
-                            }
-                        }) else null,
-                        modifier = Modifier.graphicsLayer { alpha = searchAlpha.value }
-                            .then(if (searchExpanded) Modifier.clearAndSetSemantics { } else Modifier),
-                    )
-                }
-            },
-        ) { globalPadding ->
-            val dockHeight = globalPadding.calculateBottomPadding()
             Box(Modifier.fillMaxSize()
                 .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
                 .background(surface),
@@ -620,6 +593,9 @@ private fun ScheduleApp(
                 val searchExpanded = page == Page.Search
                 val searchAlpha = rememberGlassSearchBarAlpha(searchExpanded)
                 val resultsState = rememberLazyListState()
+                val rootRoute = route.page == Page.Root
+                val barBackdrop = if (rootRoute && !rail && blurActive) rememberLayerBackdrop(backgroundColor = surface) else null
+                val entryContent: @Composable (Dp) -> Unit = { dockHeight ->
                 CompositionLocalProvider(LocalScheduleBackdrop provides pageBackdrop) {
                     RetainedDialog(newRelease.takeIf { isActive }) { release, show, finish ->
                         key(release.tag) { ReleaseUpdateDialog(release, show, finish) { newRelease = null } }
@@ -1372,11 +1348,47 @@ private fun ScheduleApp(
                         }
                     }
                     }
+                    }
+                    if (rootRoute) {
+                        Scaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            contentWindowInsets = WindowInsets(0),
+                            containerColor = Color.Transparent,
+                            bottomBar = {
+                                if (!rail) Box {
+                                    ScrollEdgeBand(barBackdrop, top = false,
+                                        modifier = Modifier.matchParentSize().graphicsLayer { alpha = searchAlpha.value },
+                                        solidEnd = true,
+                                        blurOnly = dockBlurOnly)
+                                    ScheduleDock(
+                                        liquid = options.liquidDock, items = titles, icons = icons, selectedIndex = dockTab,
+                                        backdrop = barBackdrop, blurActive = blurActive, onItemSelected = onItemSelected,
+                                        onSearchClick = if (dockTab == HomeTab.Timetable.ordinal && !options.liquidDock) ({
+                                            navJob?.cancel()
+                                            scope.launch {
+                                                pager.scrollToPage(HomeTab.Timetable.ordinal)
+                                                activePage = Page.Search
+                                            }
+                                        }) else null,
+                                        modifier = Modifier.graphicsLayer { alpha = searchAlpha.value }
+                                            .then(if (searchExpanded) Modifier.clearAndSetSemantics { } else Modifier),
+                                    )
+                                }
+                            },
+                        ) { globalPadding ->
+                            val dockHeight = globalPadding.calculateBottomPadding()
+                            Box(Modifier.fillMaxSize()
+                                .then(if (barBackdrop != null) Modifier.layerBackdrop(barBackdrop) else Modifier)) {
+                                entryContent(dockHeight)
+                            }
+                        }
+                    } else {
+                        entryContent(0.dp)
+                    }
                 }
                 }
         }
             }
-        }
         if (rail) {
             GlassNavigationRail(
                 items = navigationItems, selectedIndex = if (subpage) -1 else dockTab,

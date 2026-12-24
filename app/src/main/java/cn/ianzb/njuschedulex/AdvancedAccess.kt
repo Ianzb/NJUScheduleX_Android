@@ -70,17 +70,17 @@ private fun dismissAlarmCommand(label: String): List<String> {
 
 private fun execute(arguments: List<String>, timeoutSeconds: Long = 5): String? = runCatching {
     val child = ProcessBuilder(arguments).redirectErrorStream(true).start()
-    try {
-        if (!child.waitFor(timeoutSeconds, TimeUnit.SECONDS) || child.exitValue() != 0) null
-        else child.inputStream.bufferedReader().use { it.readText() }
+    when (val result = CommandProcessRunner.run(child, TimeUnit.SECONDS.toMillis(timeoutSeconds))) {
+        is CommandProcessResult.TimedOut -> null
+        is CommandProcessResult.Finished -> if (result.exitCode != 0) null else result.output
             .takeUnless { "Error:" in it || "Exception" in it || "Permission Denial" in it }
-    } finally {
-        child.destroyForcibly()
     }
 }.getOrNull()
 
+private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
 private fun root(arguments: List<String>, timeoutSeconds: Long = 5) =
-    execute(listOf("su", "-c", arguments.joinToString(" ")), timeoutSeconds)
+    execute(listOf("su", "-c", arguments.joinToString(" ") { shellQuote(it) }), timeoutSeconds)
 
 internal suspend fun checkRootAccess(): Boolean = withContext(Dispatchers.IO) {
     isXiaomiDevice() && inOwnerProfile && root(listOf("/system/bin/id", "-u"), timeoutSeconds = 20)?.trim() == "0"

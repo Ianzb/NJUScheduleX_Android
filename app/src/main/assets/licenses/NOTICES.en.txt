@@ -6,17 +6,17 @@ This project is licensed under the Apache License 2.0 (Apache-2.0). See Apache-2
 Runtime components
 The application uses the following components. See Apache-2.0.txt for Apache-2.0 components and MaterialKolor.txt for the full MaterialKolor MIT notice.
 
-commonmark-java 0.30.0
+commonmark-java 0.33.0
 Copyright (c) 2015, Robin Stocker
 BSD-2-Clause — https://github.com/commonmark/commonmark-java
 
-Miuix 0.9.5-rc04 (core, ui, blur, glass, material, nav, preference, squircle)
+Miuix 0.9.5-rc06 (core, ui, blur, glass, material, nav, preference, squircle)
 Copyright 2026, compose-miuix-ui contributors
-Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc04
+Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc06
 Navigation and action icons use the Miuix 0.9.5-rc02 Glass Regular vectors.
 Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc02/miuix-glass-icons
 
-AndroidX (Activity Compose 1.13.0, Lifecycle Runtime Compose 2.11.0, Room 2.8.5, Compose 1.13.0-rc01, and resolved AndroidX dependencies including Compose, Core, and SQLite)
+AndroidX (Activity Compose 1.13.1, Lifecycle Runtime Compose 2.11.1, Room 2.8.5, Compose 1.13.1, and resolved AndroidX dependencies including Compose, Core, and SQLite)
 Copyright The Android Open Source Project
 Apache-2.0 — https://github.com/androidx/androidx
 
@@ -29,7 +29,7 @@ Copyright JetBrains s.r.o. and contributors
 Apache-2.0 — https://github.com/JetBrains/kotlin
 Apache-2.0 — https://github.com/JetBrains/java-annotations
 
-Kotlin Coroutines 1.9.0 and Kotlin Serialization 1.7.3
+Kotlin Coroutines 1.9.0 and Kotlin Serialization 1.13.0
 Copyright JetBrains s.r.o. and contributors
 Apache-2.0 — https://github.com/Kotlin/kotlinx.coroutines
 Apache-2.0 — https://github.com/Kotlin/kotlinx.serialization
@@ -64,4 +64,4 @@ Nanna Timetable Flutter (Apache-2.0) informed the four NJU timetable entry point
 https://github.com/WheretoSleepinNJU/NJU-Class-Shedule-Flutter/tree/03ae14ef2799089248b930d8797e72869f8f9639
 
 The official Miuix GlassPage, AppContent, and component demos (Apache-2.0) informed the use of glass components and page layouts.
-https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc04
+https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc06

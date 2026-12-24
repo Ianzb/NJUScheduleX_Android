@@ -133,6 +133,7 @@ internal object BackupCodec {
     private const val FILE_TYPE = "cn.ianzb.njuschedulex.backup"
     private const val VERSION = 4
     private const val MAX_BYTES = 16 * 1024 * 1024
+    private const val MAX_NESTING_DEPTH = 16
 
     fun encode(file: BackupFile): String = JSONObject().apply {
         put("format", FILE_TYPE)
@@ -204,6 +205,8 @@ internal object BackupCodec {
     }
 
     fun decode(text: String): BackupFile {
+        require(text.length <= MAX_BYTES) { "备份文件超过 16 MB" }
+        require(!exceedsNestingDepth(text)) { "备份文件嵌套层级过深" }
         val root = JSONObject(text.trimStart('\uFEFF'))
         require(root.string("format") == FILE_TYPE) { "请选择 NJUScheduleX 备份文件" }
         val version = root.integer("version")
@@ -281,6 +284,31 @@ internal object BackupCodec {
             require(it in tables.indices)
         }
         return BackupFile(options, tables, active, root.optJSONObject("preferences")?.let(BackupPreferences::decode))
+    }
+
+    private fun exceedsNestingDepth(json: String): Boolean {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (ch in json) {
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{', '[' -> {
+                    depth++
+                    if (depth > MAX_NESTING_DEPTH) return true
+                }
+                '}', ']' -> if (depth > 0) depth--
+            }
+        }
+        return false
     }
 
     private fun encodeRule(item: BackupRule): JSONObject = JSONObject().apply {

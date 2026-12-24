@@ -6,17 +6,17 @@ NJUScheduleX Android — 第三方许可与致谢
 运行时组件
 下列组件随应用使用。Apache-2.0 组件适用 Apache-2.0.txt。MaterialKolor 的完整 MIT 声明见 MaterialKolor.txt。
 
-commonmark-java 0.30.0
+commonmark-java 0.33.0
 Copyright (c) 2015, Robin Stocker
 BSD-2-Clause — https://github.com/commonmark/commonmark-java
 
-Miuix 0.9.5-rc04（core、ui、blur、glass、material、nav、preference、squircle）
+Miuix 0.9.5-rc06（core、ui、blur、glass、material、nav、preference、squircle）
 Copyright 2026, compose-miuix-ui contributors
-Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc04
+Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc06
 导航和操作图标沿用 Miuix 0.9.5-rc02 的 Glass Regular 矢量。
 Apache-2.0 — https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc02/miuix-glass-icons
 
-AndroidX（Activity Compose 1.13.0，Lifecycle Runtime Compose 2.11.0，Room 2.8.5，Compose 1.13.0-rc01，以及解析到的 Compose、Core、SQLite 等 AndroidX 组件）
+AndroidX（Activity Compose 1.13.1，Lifecycle Runtime Compose 2.11.1，Room 2.8.5，Compose 1.13.1，以及解析到的 Compose、Core、SQLite 等 AndroidX 组件）
 Copyright The Android Open Source Project
 Apache-2.0 — https://github.com/androidx/androidx
 
@@ -29,7 +29,7 @@ Copyright JetBrains s.r.o. and contributors
 Apache-2.0 — https://github.com/JetBrains/kotlin
 Apache-2.0 — https://github.com/JetBrains/java-annotations
 
-Kotlin Coroutines 1.9.0 与 Kotlin Serialization 1.7.3
+Kotlin Coroutines 1.9.0 与 Kotlin Serialization 1.13.0
 Copyright JetBrains s.r.o. and contributors
 Apache-2.0 — https://github.com/Kotlin/kotlinx.coroutines
 Apache-2.0 — https://github.com/Kotlin/kotlinx.serialization
@@ -64,5 +64,5 @@ https://github.com/Ianzb/MiuixGuiTemplate
 https://github.com/WheretoSleepinNJU/NJU-Class-Shedule-Flutter/tree/03ae14ef2799089248b930d8797e72869f8f9639
 
 Miuix 官方 GlassPage、AppContent 和组件 Demo（Apache-2.0）— 玻璃组件用法及页面布局参考。
-https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc04
+https://github.com/compose-miuix-ui/miuix/tree/v0.9.5-rc06
 
