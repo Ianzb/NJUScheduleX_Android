@@ -49,7 +49,11 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -236,6 +240,7 @@ private fun ScheduleApp(
         stringResource(R.string.tab_rules), stringResource(R.string.tab_settings),
     )
     val context = LocalContext.current
+    val hostBackDispatcherOwner = LocalNavigationEventDispatcherOwner.current
     val updateScope = rememberCoroutineScope()
     var updateChecking by remember { mutableStateOf(false) }
     var newRelease by remember { mutableStateOf<ReleaseCheck.Release?>(null) }
@@ -523,7 +528,10 @@ private fun ScheduleApp(
         return hierarchy(parent) + destination
     }
 
-    val routes = hierarchy(activePage).map(::ScheduleRoute)
+    val hierarchyPages = hierarchy(activePage)
+    val routes = hierarchyPages.map(::ScheduleRoute)
+    val keepSearchUnder = activePage == Page.Search ||
+        (detailOrigin == Page.Search && Page.Detail in hierarchyPages)
     val stack = remember { mutableStateListOf<NavKey>().apply { addAll(routes) } }
     SideEffect {
         val common = stack.zip(routes).takeWhile { it.first == it.second }.size
@@ -586,7 +594,7 @@ private fun ScheduleApp(
                 ) {
             entry<ScheduleRoute> { route ->
                 val isActive = routes.last() == route
-                val page = if (route.page == Page.Root && isActive && activePage == Page.Search) Page.Search else route.page
+                val page = if (route.page == Page.Root && keepSearchUnder) Page.Search else route.page
                 val editor = editors[page]
                 val topInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
                 val horizontalInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
@@ -1247,7 +1255,7 @@ private fun ScheduleApp(
                     } else {
                         pageContent(rootTab)
                     }
-                    BackHandler(enabled = searchExpanded) { activePage = Page.Root }
+                    BackHandler(enabled = isActive && searchExpanded) { activePage = Page.Root }
                     if (editor != null) {
                         val controls = editor.controls
                         BackHandler(enabled = isActive && (controls?.dirty == true || controls?.busy == true)) {
@@ -1317,26 +1325,35 @@ private fun ScheduleApp(
                                 val child = measurable.measure(constraints.offset(horizontal = -inset))
                                 layout(child.width + inset, child.height) { child.placeRelative(inset, 0) }
                             }
-                        GlassSearchOverlay(
-                            expanded = searchExpanded,
-                            onDismissRequest = { activePage = Page.Root },
-                            label = strings.getString(R.string.course_search_hint),
-                            topInsets = topInsets,
-                            searchTopPadding = searchTopPadding,
-                            horizontalInsetsModifier = searchHorizontalInsets,
-                            blurEnabled = blurActive,
-                            searchIcon = ScheduleIcons.Search,
-                            closeIcon = ScheduleIcons.Close,
-                            scrollOffset = {
-                                if (resultsState.firstVisibleItemIndex > 0) Float.MAX_VALUE
-                                else resultsState.firstVisibleItemScrollOffset.toFloat()
-                            },
-                        ) { query ->
-                            val top = topInsets.asPaddingValues().calculateTopPadding() +
-                                GlassSearchOverlayDefaults.BarHeight + GlassSearchOverlayDefaults.VerticalPadding * 2
-                            val bottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-                            CourseSearchResults(query, courses, resultsState, searchHorizontalInsets, { top + searchTopPadding() }, bottom) {
-                                detail(it, Page.Search)
+                        val searchFocusManager = LocalFocusManager.current
+                        val keyboardController = LocalSoftwareKeyboardController.current
+                        SearchBackScope(
+                            parentOwner = hostBackDispatcherOwner,
+                            enabled = isActive && searchExpanded,
+                        ) {
+                            GlassSearchOverlay(
+                                expanded = searchExpanded,
+                                onDismissRequest = { activePage = Page.Root },
+                                label = strings.getString(R.string.course_search_hint),
+                                topInsets = topInsets,
+                                searchTopPadding = searchTopPadding,
+                                horizontalInsetsModifier = searchHorizontalInsets,
+                                blurEnabled = blurActive,
+                                searchIcon = ScheduleIcons.Search,
+                                closeIcon = ScheduleIcons.Close,
+                                scrollOffset = {
+                                    if (resultsState.firstVisibleItemIndex > 0) Float.MAX_VALUE
+                                    else resultsState.firstVisibleItemScrollOffset.toFloat()
+                                },
+                            ) { query ->
+                                val top = topInsets.asPaddingValues().calculateTopPadding() +
+                                    GlassSearchOverlayDefaults.BarHeight + GlassSearchOverlayDefaults.VerticalPadding * 2
+                                val bottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+                                CourseSearchResults(query, courses, resultsState, searchHorizontalInsets, { top + searchTopPadding() }, bottom) {
+                                    searchFocusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    detail(it, Page.Search)
+                                }
                             }
                         }
                     }
@@ -1401,6 +1418,49 @@ private fun ScheduleApp(
             )
         }
     }
+}
+
+/**
+ * 搜索浮层的返回事件作用域：课程搜索展开且没有二级页面在栈时启用子分发器，避免搜索内部的返回
+ * 回调在二级页面上方抢占 NavDisplay 的预测返回。二级页退场动画期间页面已出栈，返回事件交回
+ * 搜索浮层，再次返回直接关闭搜索，而不是落到 Activity 默认返回退出应用。
+ *
+ * 父分发器使用 Activity 的宿主分发器（[parentOwner]），而不是路由条目的分发器：后者在二级页
+ * 退场动画期间处于禁用状态，无法接管返回。
+ */
+@Composable
+private fun SearchBackScope(
+    parentOwner: NavigationEventDispatcherOwner?,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (parentOwner == null) {
+        content()
+        return
+    }
+    val dispatcher = remember(parentOwner) {
+        NavigationEventDispatcher(parent = parentOwner.navigationEventDispatcher).also { it.isEnabled = enabled }
+    }
+    SideEffect {
+        try {
+            dispatcher.isEnabled = enabled
+        } catch (_: IllegalStateException) {
+        }
+    }
+    DisposableEffect(dispatcher) {
+        onDispose {
+            try {
+                dispatcher.dispose()
+            } catch (_: IllegalStateException) {
+            }
+        }
+    }
+    val owner = remember(dispatcher) {
+        object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher: NavigationEventDispatcher = dispatcher
+        }
+    }
+    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner, content = content)
 }
 
 private val ScheduleInstantNavTransition = navGraphicsTransition(

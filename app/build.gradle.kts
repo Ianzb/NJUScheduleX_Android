@@ -88,6 +88,8 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuix")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuix")
     implementation("top.yukonga.miuix.kmp:miuix-nav-android:$miuix")
+    implementation("androidx.navigationevent:navigationevent-android:1.2.0")
+    implementation("androidx.navigationevent:navigationevent-compose-android:1.2.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     testImplementation("junit:junit:4.13.2")
