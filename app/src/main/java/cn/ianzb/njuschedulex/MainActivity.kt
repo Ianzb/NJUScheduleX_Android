@@ -555,11 +555,6 @@ private fun ScheduleApp(
     val blurActive = options.blur && isRuntimeShaderSupported()
     val pageBackdrop = if (blurActive) rememberLayerBackdrop(backgroundColor = surface) else null
     var hasImageBackground by remember { mutableStateOf(false) }
-    val dockBlurOnly = if (hasImageBackground && dockTab == HomeTab.Timetable.ordinal && blurActive) {
-        remember(table, courses, changes, week) {
-            table?.let { visibleSlots(it, courses, changes, week).any { slot -> slot.meeting.day in 1..7 } } == true
-        }
-    } else hasImageBackground
     val icons = listOf(ScheduleIcons.HomeOutline, ScheduleIcons.ListView, ScheduleIcons.ClockOutline, ScheduleIcons.SettingsOutline)
     val navigationItems = titles.zip(icons) { title, icon -> GlassNavigationItem(icon, label = title) }
     val subpage = activePage !in listOf(Page.Root, Page.Search)
@@ -737,7 +732,7 @@ private fun ScheduleApp(
                                                 )
                                                 // Miuix's progressive top band always includes a surface-color scrim.
                                                 ScrollEdgeBand(headerBackdrop, top = true, modifier = Modifier.matchParentSize(),
-                                                    blurOnly = true, visibility = {
+                                                    wallpaper = true, visibility = {
                                                         if (expandable) scrollBehavior.state.collapsedFraction else floatProgress.value
                                                     })
                                             }
@@ -865,6 +860,7 @@ private fun ScheduleApp(
                                             LocalEditorActions provides editor,
                                             LocalBackgroundPanelAlpha provides if (pageHasBackground) panelAlpha else 1f,
                                             LocalBackgroundCardAlpha provides if (pageHasBackground) cardAlpha else 1f,
+                                            LocalBackgroundImagePresent provides pageHasBackground,
                                             LocalBackgroundImageBackdrop provides imageBackdrop.takeIf { pageHasBackground },
                                         ) {
                                             when (page) {
@@ -1381,7 +1377,7 @@ private fun ScheduleApp(
                                     ScrollEdgeBand(barBackdrop, top = false,
                                         modifier = Modifier.matchParentSize().graphicsLayer { alpha = searchAlpha.value },
                                         solidEnd = true,
-                                        blurOnly = dockBlurOnly)
+                                        wallpaper = hasImageBackground)
                                     ScheduleDock(
                                         liquid = options.liquidDock, items = titles, icons = icons, selectedIndex = dockTab,
                                         backdrop = barBackdrop, blurActive = blurActive, onItemSelected = onItemSelected,

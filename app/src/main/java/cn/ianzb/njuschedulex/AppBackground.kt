@@ -44,6 +44,7 @@ private fun SharedPreferences.backgroundOptions() = BackgroundOptions(
 
 internal val LocalBackgroundPanelAlpha = compositionLocalOf { 1f }
 internal val LocalBackgroundCardAlpha = compositionLocalOf { 1f }
+internal val LocalBackgroundImagePresent = compositionLocalOf { false }
 internal val LocalBackgroundImageBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
 @Composable

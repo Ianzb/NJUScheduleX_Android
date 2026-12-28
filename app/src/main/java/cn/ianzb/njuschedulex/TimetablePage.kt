@@ -109,7 +109,7 @@ internal fun TimetablePage(
                     val state = rememberLazyListState()
                     ScrollEdgeViewport(Modifier.fillMaxSize(), scrollOffset = {
                         if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat()
-                    }, blurOnly = slots.isNotEmpty() && LocalBackgroundImageBackdrop.current != null) { capture ->
+                    }) { capture ->
                         SlotList(slots, emptyList(), monday, active, onDetail,
                             contentPadding = PaddingValues(bottom = dockPadding + 12.dp), modifier = capture, state = state)
                     }
@@ -273,8 +273,9 @@ private fun WeekGrid(
         val visibleRows by remember(scroll, rowPixels) {
             derivedStateOf { (scroll.value / rowPixels).toInt()..((scroll.value + scroll.viewportSize) / rowPixels).toInt() + 2 }
         }
-        ScrollEdgeViewport(Modifier.fillMaxWidth().weight(1f).weekTexture(cellBackdrop, shape, 16f),
-            scrollOffset = { scroll.value.toFloat() }, blurOnly = textured) { capture ->
+        ScrollEdgeViewport(Modifier.fillMaxWidth().weight(1f),
+            background = Modifier.weekTexture(cellBackdrop, shape, 16f),
+            scrollOffset = { scroll.value.toFloat() }) { capture ->
             Row(capture.fillMaxWidth().verticalScroll(scroll).padding(bottom = dockPadding + 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.width(labelWidth)) {

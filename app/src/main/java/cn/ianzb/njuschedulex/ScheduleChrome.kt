@@ -64,22 +64,25 @@ internal fun ScrollEdgeBand(
     color: Color = MiuixTheme.colorScheme.surface,
     solidEnd: Boolean = false,
     visibility: () -> Float = { 1f },
-    blurOnly: Boolean = LocalBackgroundImageBackdrop.current != null,
+    wallpaper: Boolean = LocalBackgroundImagePresent.current,
 ) {
     val direction = if (top) ProgressiveBlur.Top else ProgressiveBlur.Bottom
-    val strength = if (solidEnd) 1f else if (backdrop != null) 0.68f else 0.95f
-    val tint = color.copy(alpha = color.alpha * strength)
-    val brush = remember(top, tint) {
-        if (top) Brush.verticalGradient(0f to tint, 1f to Color.Transparent)
-        else Brush.verticalGradient(0f to Color.Transparent, 0.7f to tint, 1f to tint)
-    }
-    if (backdrop != null && blurOnly) {
-        val radius = 20f * visibility().coerceIn(0f, 1f)
-        if (radius > 0f) Box(modifier.progressiveTextureBlur(
-            backdrop = backdrop, shape = RectangleShape, gradient = direction,
-            blurRadius = radius, noiseCoefficient = 0f,
-        ))
+    if (wallpaper) {
+        // 自定义壁纸下只渐变模糊强度，不叠加透明度或底色渐变，避免透出壁纸形成色带穿帮。
+        if (backdrop != null) {
+            val radius = 20f * visibility().coerceIn(0f, 1f)
+            if (radius > 0f) Box(modifier.progressiveTextureBlur(
+                backdrop = backdrop, shape = RectangleShape, gradient = direction,
+                blurRadius = radius, noiseCoefficient = 0f,
+            ))
+        }
     } else {
+        val strength = if (solidEnd) 1f else if (backdrop != null) 0.68f else 0.95f
+        val tint = color.copy(alpha = color.alpha * strength)
+        val brush = remember(top, tint) {
+            if (top) Brush.verticalGradient(0f to tint, 1f to Color.Transparent)
+            else Brush.verticalGradient(0f to Color.Transparent, 0.7f to tint, 1f to tint)
+        }
         Box(modifier.graphicsLayer { alpha = visibility().coerceIn(0f, 1f) }
             .then(if (backdrop == null) Modifier else Modifier.progressiveTextureBlur(
                 backdrop = backdrop, shape = RectangleShape, gradient = direction,
@@ -92,16 +95,17 @@ internal fun ScrollEdgeBand(
 @Composable
 internal fun rememberScrollEdgeBackdrop(backgroundColor: Color = MiuixTheme.colorScheme.surface): LayerBackdrop? {
     val enabled = LocalScheduleBackdrop.current != null
-    val background = if (LocalBackgroundImageBackdrop.current != null) Color.Unspecified else backgroundColor
+    val background = if (LocalBackgroundImagePresent.current) Color.Unspecified else backgroundColor
     return if (enabled) rememberLayerBackdrop(backgroundColor = background) else null
 }
 
 @Composable
 internal fun ScrollEdgeViewport(
     modifier: Modifier = Modifier,
+    background: Modifier = Modifier,
     scrollOffset: () -> Float,
     captureContent: Boolean = true,
-    blurOnly: Boolean = LocalBackgroundImageBackdrop.current != null,
+    wallpaper: Boolean = LocalBackgroundImagePresent.current,
     content: @Composable (Modifier) -> Unit,
 ) {
     val surface = MiuixTheme.colorScheme.surface
@@ -111,11 +115,19 @@ internal fun ScrollEdgeViewport(
         rememberCombinedBackdrop(underlay, backdrop) else backdrop
     val rampDistance = with(LocalDensity.current) { ScrollEdgeHeight.toPx() }
     Box(modifier.clipToBounds()) {
-        content(Modifier.then(if (backdrop == null) Modifier else Modifier.layerBackdrop(backdrop)))
+        if (backdrop != null) {
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                Box(Modifier.matchParentSize().then(background))
+                content(Modifier)
+            }
+        } else {
+            Box(Modifier.matchParentSize().then(background))
+            content(Modifier)
+        }
         ScrollEdgeBand(edgeBackdrop, top = true, solidEnd = true,
             color = backgroundPanelColor(surface),
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(ScrollEdgeHeight),
-            visibility = { scrollOffset() / rampDistance }, blurOnly = blurOnly)
+            visibility = { scrollOffset() / rampDistance }, wallpaper = wallpaper)
     }
 }
 
